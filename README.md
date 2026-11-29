@@ -48,18 +48,28 @@ its arguments are yours, in code. An extension runs with full access to the page
 
 ## Modulation page
 
-Select something, then apply. The modulators always run; connecting one to a number makes the number move.
+The structure page, seen through a modulator: same function, same rows. Navigate the same way on either page; x15
+flips between what a parameter *is* and how it *moves*.
 
-- **x0, rows 0–5** the modulators: sine, ramp, pulse, decay, steps, wander. Each pulses with its signal. Press to select:
-  the code marks (in blue) every number it moves. **Hold one and tap another** to modulate that one.
-- **x1–15, rows 0–5** a column per number in your code, in order. **Tap** = connect / disconnect. **Hold** = select
-  without changing anything, then set its depth with the fader. Brightness is depth.
-- **row 6** the numbers: tap = select (highlighted in the code), hold = push it to its maximum. They flicker as they move.
-- **row 7** x0–1 bank of columns · **x2–12 a fader for whatever is selected**: a connection's depth, a modulator's speed
-  (x13 switches to its overall depth, and so does what "hold one and tap another" reaches), or a number's value ·
-  x14 disconnects what's selected, held: everything (undo on the structure page) · x15 back.
+- **rows 0–1** exactly as on the structure page. Functions with modulation in them are brighter and pulse.
+- **rows 2–5** how much the chosen modulator moves each parameter. **x0 is off.** The dim moving dot is where the number
+  is now; a faintly lit row is also moved by another modulator.
+- **row 6** mute this function's modulation · spread the modulator over the function's written numbers · disconnect the
+  function · modulator slower · faster · undo · more parameters.
+- **row 7** x0–5 the modulators: sine, ramp, pulse, decay, steps, wander. Tap = choose: the code marks what it moves in
+  blue. **Hold = go inside it**: rows 2–3 are its speed and depth, rows 4–5 how much the chosen modulator moves those;
+  row 0 goes to the other modulators, row 1 back out. **Hold one + tap functions in row 0** = spread it over each,
+  with everything inside. x14 is the overview, x15 structure.
 
-Clicking a number in the code selects it here too.
+## Overview
+
+Every modulator (rows) × every number in the code (columns), to play many at once.
+
+- **x0** the modulators: press to select. **Hold one and tap another** to modulate that one.
+- **x1–15, rows 0–5** tap = connect / disconnect, hold = select without changing anything. Brightness is depth.
+- **row 6** the numbers: tap = select, hold = push to its maximum.
+- **row 7** x0–1 bank · x2–12 a fader for what's selected (a connection's depth, a modulator's speed or, with x13, its
+  depth, a number's value) · x14 disconnect what's selected, held: everything · x15 back to modulation.
 
 ## Making it yours
 

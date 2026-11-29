@@ -6,8 +6,9 @@ Grew out of a prototype in strudel_grid (`prototypes/hydra-grid`, variant D), 20
 - **The code highlight is essential**: always show which code the controls act on.
 - Structure edits rewrite the code live; values are written only on Capture.
 - A modulation matrix over every number, modulators included: many parameters at once gives emergent behavior.
-- Both pages work the same way: select, then apply; the code marks the selection. A press selects, only a short tap
-  changes anything, so holding is always a safe look (user, 2026-11-29).
+- **Structure and modulation are one layout, two views** (user, 2026-11-29): `nav.ts` is one object shared by both, so
+  a function and its parameters are always on the same keys. Depth is a fader with an off end: no tap-or-hold timing.
+- The overview (every number at once) is kept on trial; if spread covers playing many at once, it can go.
 - No kaleid or pixelate in the defaults. Painting on the grid was tried and rejected.
 - An instrument must show something before the first key press.
 - The picture fills the window behind a transparent editor (user, 2026-11-29; only the text is tinted). Nothing may

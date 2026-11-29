@@ -28,7 +28,7 @@ const error = (m: string) => { $('error').textContent = m; };
 const editor = createEditor($('code'), {
   run: () => { if (commit()) { ran = ''; } }, // run again even if nothing changed
   capture,
-  cursor: (pos) => { if (editor.text === patch.text) patch.selectAt(pos); },
+  cursor: (pos) => { if (editor.text === patch.text) surface.cursor(pos); },
   change: () => $('code').classList.toggle('dirty', editor.text !== patch.text),
 });
 /** take in what was typed. False (and nothing lost) if it doesn't parse. */
@@ -139,6 +139,7 @@ new ResizeObserver(() => { clearTimeout(resizing); resizing = window.setTimeout(
 let saved = '';
 const scope = createScope($('rows'));
 let saveAt = 0;
+let hint = '';
 let known = 0;
 let last = performance.now();
 function frame(now: number) {
@@ -153,9 +154,9 @@ function frame(now: number) {
   const levels = surface.frame(now);
   if (patch.message !== before) note(patch.message);
   virtual.render(levels);
-  scope(surface.current.rows?.());
+  scope(surface.current.rows?.() ?? []);
   device?.sendFrame(levels);
-  if ($('page').textContent !== surface.current.name) { $('page').textContent = surface.current.name; $('hint').textContent = surface.current.hint; }
+  if (hint !== surface.current.hint) { hint = surface.current.hint; $('page').textContent = surface.current.name; $('hint').textContent = surface.current.hint; }
   mark();
   if (now > saveAt) {
     saveAt = now + 500;

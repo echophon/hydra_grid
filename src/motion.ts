@@ -25,6 +25,7 @@ export class Motion {
   reset() { this.now.clear(); this.travel.clear(); this.push.clear(); }
   sum(key: string) {
     let s = 0;
+    if (this.patch.muted.has(key.slice(0, key.indexOf(':')))) return 0;
     for (let m = 0; m < MODS.length; m++) { const d = this.patch.routes.get(`${m}>${key}`); if (d) s += d * this.signal[m]; }
     return s;
   }

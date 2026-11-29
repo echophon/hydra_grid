@@ -60,9 +60,9 @@ describe('structure page', () => {
   it('every key on both pages is safe, with any code', () => {
     for (const code of [START, '', 'solid().out()', 'prev().sum(1).out()', 'src(o0).layer(osc()).out()']) {
       const r = rig(code);
-      for (let page = 0; page < 2; page++) {
-        for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) if (!(x === 15 && y === 7)) { r.tap(x, y); r.surface.describe(x, y); }
-        r.tap(15, 7);
+      for (const page of [0, 1, 2]) {
+        r.surface.go(page);
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) if (!(x >= 14 && y === 7)) { r.tap(x, y); r.hold(x, y); r.surface.describe(x, y); r.surface.current.rows?.(); }
       }
       for (const row of r.step()) for (const l of row) expect(l).toBeGreaterThanOrEqual(0);
       new Patch(r.patch.running());
@@ -70,8 +70,8 @@ describe('structure page', () => {
   });
 });
 
-describe('modulation page', () => {
-  const open = (code?: string) => { const r = rig(code); r.tap(15, 7); return r; };
+describe('overview page', () => {
+  const open = (code?: string) => { const r = rig(code); r.tap(15, 7); r.tap(14, 7); return r; };
   const key = (r: ReturnType<typeof rig>, i: number) => r.patch.columns()[i].key;
   it('tap connects and tap again disconnects; nothing in between', () => {
     const r = open();
@@ -170,6 +170,114 @@ describe('modulation page', () => {
     const seen = new Set<number>();
     for (let i = 0; i < 100; i++) seen.add(r.step(0.05)[0][1]);
     expect(seen.size).toBe(1);
+  });
+});
+
+describe('modulation page: structure, seen through a modulator', () => {
+  const at = (r: ReturnType<typeof rig>, i: number) => keyOf(r.patch.node!, r.patch.node!.params[i]);
+  it('navigating on either page does exactly the same, and flipping keeps the place', () => {
+    const a = rig(), b = rig();
+    b.tap(15, 7);
+    const moves: [string, number, number][] = [['tap', 2, 0], ['hold', 2, 0], ['tap', 3, 0], ['hold', 3, 0], ['tap', 2, 0], ['tap', 1, 1], ['tap', 0, 1], ['hold', 5, 0], ['hold', 1, 0]];
+    for (const [how, x, y] of moves) {
+      (a as any)[how](x, y); (b as any)[how](x, y);
+      expect(b.patch.text.slice(b.patch.node!.at, b.patch.node!.end)).toBe(a.patch.text.slice(a.patch.node!.at, a.patch.node!.end));
+      const here = b.patch.sel;
+      b.tap(15, 7); expect(b.patch.sel).toBe(here); b.tap(15, 7); expect(b.patch.sel).toBe(here);
+    }
+  });
+  it('the same row is the same parameter on both pages, also after "more"', () => {
+    const r = rig('osc().scale(1).out()');
+    r.tap(1, 0);
+    const names = () => r.surface.current.rows!().slice(2, 6).map((x) => x.name);
+    const before = names();
+    r.tap(15, 7); expect(names()).toEqual(before);
+    r.tap(6, 6); expect(names()[0]).toBe('offsetY');
+    r.tap(15, 7); expect(names()[0]).toBe('offsetY');
+  });
+  it('a fader connects, sets depth, and at x0 disconnects', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(5, 7); r.tap(15, 2);
+    expect(r.patch.depth(5, at(r, 0))).toBe(0.5);
+    r.down(5, 2); r.down(10, 2); r.up(5, 2); r.up(10, 2);
+    expect(r.patch.depth(5, at(r, 0))).toBeCloseTo(0.5 * 0.25);
+    r.tap(0, 2); expect(r.patch.routes.size).toBe(0);
+    expect(r.patch.moved.size).toBe(0);
+  });
+  it('the modulator stays chosen while you move around, and comes along to and from the overview', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(3, 7); r.tap(1, 0); r.tap(15, 7); r.tap(2, 0); r.tap(15, 7);
+    r.tap(8, 2); expect(r.patch.depth(3, at(r, 0))).toBeGreaterThan(0);
+    r.tap(14, 7); expect(r.patch.mod).toBe(3);
+    r.tap(0, 1); r.tap(15, 7);
+    r.tap(8, 2); expect(r.patch.depth(1, at(r, 0))).toBeGreaterThan(0);
+  });
+  it('an unwritten parameter can be modulated; your own code can’t', () => {
+    const r = rig('shape(60).rotate(() => time).out()'); r.tap(15, 7);
+    r.tap(8, 3); expect(r.patch.depth(0, at(r, 1))).toBeGreaterThan(0);
+    r.tap(1, 0); r.down(8, 2); expect(r.patch.routes.size).toBe(1);
+    expect(r.patch.message).toContain('yours, in code');
+  });
+  it('hold a modulator = inside it: its settings, and what moves them', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(5, 7); r.hold(0, 7); // wander chosen, into sine
+    expect(r.surface.current.rows!()[2].name).toBe('speed');
+    r.tap(15, 2); expect(r.patch.rates[0]).toBe(8);
+    r.tap(0, 3); expect(r.patch.amounts[0]).toBe(0);
+    r.tap(15, 4); expect(r.patch.depth(5, 'mod0:speed')).toBe(0.5); // wander is still the chosen one
+    r.tap(1, 7); r.tap(15, 5); expect(r.patch.depth(1, 'mod0:depth')).toBe(0.5);
+    r.tap(2, 0); r.tap(15, 2); expect(r.patch.rates[2]).toBe(8); // row 0: the other modulators
+    r.tap(0, 1); expect(r.surface.current.rows!()[2].name).toBe('frequency'); // back out
+  });
+  it('a short tap never goes inside; flipping page comes back out', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(0, 7); expect(r.surface.current.rows!()[2].name).toBe('frequency');
+    r.hold(0, 7); r.tap(15, 7); r.tap(15, 7);
+    expect(r.surface.current.rows!()[2].name).toBe('frequency');
+  });
+  it('spread: over the written numbers of one function, or with everything inside it', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(1, 6); expect(r.patch.routes.size).toBe(3); // osc(12,0.1,1.6)
+    r.patch.undo(); expect(r.patch.routes.size).toBe(0);
+    r.down(5, 7); r.step(0.4); r.tap(2, 0); r.up(5, 7); // add: 0.4, rotate, scale ×2, mask(shape, scale, repeat ×2), scrollY ×2
+    expect(r.patch.targets(5).length).toBe(10);
+    expect(r.patch.node!.name).toBe('osc'); // selection untouched
+    expect(r.surface.current.rows!()[2].name).toBe('frequency'); // and not inside wander
+    r.down(5, 7); r.tap(2, 0); r.up(5, 7);
+    expect(r.patch.targets(5).length).toBe(10);
+  });
+  it('mute stops a function’s modulation and gives it back; disconnect removes it; undo restores', () => {
+    const r = rig(); r.tap(15, 7);
+    r.tap(1, 6);
+    const key = at(r, 0), seen = () => { const s = new Set<number>(); for (let i = 0; i < 60; i++) { r.step(0.1); s.add(r.motion.value(key)); } return s.size; };
+    expect(seen()).toBeGreaterThan(5);
+    r.tap(0, 6); for (let i = 0; i < 60; i++) r.step(0.1);
+    expect(seen()).toBe(1); expect(r.motion.value(key)).toBe(12);
+    const again = new Patch(r.patch.save()); expect(again.muted.size).toBe(1);
+    r.tap(0, 6); expect(seen()).toBeGreaterThan(5);
+    r.tap(2, 6); expect(r.patch.routes.size).toBe(0);
+    r.tap(5, 6); expect(r.patch.routes.size).toBe(3);
+  });
+  it('one slide is one undo, and never swallows a code edit', () => {
+    const r = rig();
+    r.tap(0, 7); r.tap(15, 7);
+    const text = r.patch.text;
+    for (let x = 1; x < 16; x++) r.tap(x, 2);
+    r.tap(5, 6); expect(r.patch.routes.size).toBe(0); expect(r.patch.text).toBe(text);
+    r.tap(5, 6); expect(r.patch.text).toBe(START);
+  });
+  it('functions that move are lit differently, also when only something inside moves', () => {
+    const r = rig(); r.tap(15, 7);
+    const before = r.step()[0][2];
+    r.down(0, 7); r.tap(2, 0); r.up(0, 7);
+    let most = 0; for (let i = 0; i < 100; i++) most = Math.max(most, r.step(0.05)[0][2]);
+    expect(most).toBeGreaterThan(before);
+  });
+  it('blue marks follow the chosen modulator; structure shows none', () => {
+    const r = rig(); const blue = () => marksOf(r.patch).filter((m) => m.kind === 'target').length;
+    r.tap(15, 7); r.tap(1, 6); r.tap(1, 0); expect(blue()).toBe(3);
+    r.tap(4, 7); expect(blue()).toBe(0);
+    r.tap(0, 7); r.tap(15, 7); expect(blue()).toBe(0);
   });
 });
 

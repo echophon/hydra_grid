@@ -8,7 +8,7 @@ import { edits, fmt, parseTree, rebuild, retype, write, type Chain, type Node, t
 export const keyOf = (n: Node, p: Param) => `${n.id}:${p.name}`;
 const MARK = '// hydra_grid ';
 
-interface Snapshot { text: string; ids: [number, string][]; moved: [string, number][]; off: string[]; routes: [string, number][]; sel: string }
+interface Snapshot { text: string; ids: [number, string][]; moved: [string, number][]; off: string[]; routes: [string, number][]; muted: string[]; sel: string; tag?: string; time?: number }
 
 export class Patch {
   tree!: Tree;
@@ -18,6 +18,8 @@ export class Patch {
   off = new Set<string>();
   /** 'modulator>target' → depth, up to MAX_DEPTH. A target is 'id:param', or 'mod2:speed' / 'mod2:depth' */
   routes = new Map<string, number>();
+  /** ids of functions whose modulation is muted */
+  muted = new Set<string>();
   /** each modulator's speed (cycles/s) and overall depth (0–1) */
   rates: number[] = [...RATES];
   amounts: number[] = RATES.map(() => 1);
@@ -75,9 +77,10 @@ export class Patch {
     };
     const key = (ref: string) => (/^mod\d/.test(ref) ? ref : id(ref) && `${id(ref)}:${ref.split(':')[1]}`);
     this.tree = tree;
-    this.moved = new Map(); this.off = new Set(); this.routes = new Map(); this.undos = []; this.touched = ''; this.message = '';
+    this.moved = new Map(); this.off = new Set(); this.routes = new Map(); this.muted = new Set(); this.undos = []; this.touched = ''; this.message = '';
     for (const [k, v] of state.moved ?? []) { const x = key(k); if (x && Number.isFinite(v)) this.moved.set(x, v); }
     for (const k of state.off ?? []) { const x = id(k); if (x) this.off.add(x); }
+    for (const k of state.muted ?? []) { const x = id(k); if (x) this.muted.add(x); }
     for (const [k, v] of state.routes ?? []) { const [m, d] = String(k).split('>'); const x = key(d ?? ''); if (x && MODS[+m] && v > 0) this.routes.set(`${m}>${x}`, [0, 0.06, 0.18, 0.5][v] ?? Math.min(v, MAX_DEPTH)); } // whole numbers: levels, before 2026-11-29
     const num = (v: unknown, or: number, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or);
     this.rates = RATES.map((r, m) => num(state.rates?.[m] ?? [0.05, 0.2, 0.6, 2][state.speeds?.[m]], r, RATE[0], RATE[1]));
@@ -94,6 +97,7 @@ export class Patch {
       moved: [...this.moved].map(([k, v]) => [ref(k), v]),
       off: [...this.off].map((id) => ref(id)),
       routes: [...this.routes].map(([k, v]) => [`${k.split('>')[0]}>${ref(k.split('>')[1])}`, v]),
+      muted: [...this.muted].map((id) => ref(id)),
       rates: this.rates,
       amounts: this.amounts,
     };
@@ -138,8 +142,8 @@ export class Patch {
   }
 
   // ---- edits
-  set(n: Node, p: Param, v: number) { this.moved.set(keyOf(n, p), v); this.touched = keyOf(n, p); this.mod = -1; }
-  select(n: Node | undefined) { if (!n) return; this.mod = -1; if (n.id !== this.sel) this.touched = ''; this.sel = n.id; }
+  set(n: Node, p: Param, v: number) { this.moved.set(keyOf(n, p), v); this.touched = keyOf(n, p); }
+  select(n: Node | undefined) { if (!n) return; if (n.id !== this.sel) this.touched = ''; this.sel = n.id; }
   selectAt(pos: number) { // the innermost function around a place in the text
     this.select(this.tree.nodes.filter((n) => n.at <= pos && pos <= n.end || (n.start < pos && pos <= n.end)).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]);
     const n = this.node, p = n?.params.find((q) => q.knob && q.written && q.start <= pos && pos <= q.end);
@@ -152,17 +156,26 @@ export class Patch {
   depth(m: number, key: string) { return this.routes.get(`${m}>${key}`) ?? 0; }
   /** what a modulator moves */
   targets(m: number) { return [...this.routes.keys()].filter((k) => k.startsWith(`${m}>`)).map((k) => k.slice(k.indexOf('>') + 1)); }
+  /** remember the state for undo. Changes with the same tag in quick succession count as one. */
+  checkpoint(tag?: string, time = 0) {
+    const last = this.undos.at(-1);
+    if (tag && last?.tag === tag && time - last.time! < 1000) { last.time = time; return; }
+    this.remember();
+    Object.assign(this.undos.at(-1)!, { tag, time });
+  }
+  /** connect at a depth; 0 disconnects */
+  setDepth(m: number, key: string, depth: number) { if (depth > 0) this.route(m, key, depth); else this.routes.delete(`${m}>${key}`); }
   route(m: number, key: string, depth: number) { this.routes.set(`${m}>${key}`, depth); }
   toggleRoute(m: number, key: string) {
     const k = `${m}>${key}`, d = this.routes.get(k);
     if (d) { this.lastDepth.set(k, d); this.routes.delete(k); } else this.routes.set(k, this.lastDepth.get(k) ?? TAP_DEPTH);
   }
   /** disconnect one connection, all of a modulator's (key ''), or all of a number's (m -1) */
-  disconnect(m: number, key: string) {
+  disconnect(m: number, key: string, remember = true) {
     if (m < 0 && !key) return;
     const hit = [...this.routes.keys()].filter((k) => (m < 0 || k.startsWith(`${m}>`)) && (!key || k.endsWith(`>${key}`)));
     if (!hit.length) return;
-    this.remember();
+    if (remember) this.remember();
     for (const k of hit) this.routes.delete(k);
   }
   insert(code: string) {
@@ -217,7 +230,7 @@ export class Patch {
     const s = this.undos.pop();
     if (!s) return this.say('nothing to undo');
     this.tree = parseTree(s.text, defs, new Map(s.ids));
-    this.moved = new Map(s.moved); this.off = new Set(s.off); this.routes = new Map(s.routes); this.sel = s.sel;
+    this.moved = new Map(s.moved); this.off = new Set(s.off); this.routes = new Map(s.routes); this.muted = new Set(s.muted); this.sel = s.sel;
     this.tidy();
     this.say('undone');
   }
@@ -237,7 +250,7 @@ export class Patch {
     this.tidy();
   }
   private remember() {
-    this.undos.push({ text: this.text, ids: this.tree.nodes.map((n): [number, string] => [n.at, n.id]), moved: [...this.moved], off: [...this.off], routes: [...this.routes], sel: this.sel });
+    this.undos.push({ text: this.text, ids: this.tree.nodes.map((n): [number, string] => [n.at, n.id]), moved: [...this.moved], off: [...this.off], routes: [...this.routes], muted: [...this.muted], sel: this.sel });
     if (this.undos.length > 200) this.undos.shift();
   }
   private tidy() { // forget what belonged to functions that are gone
@@ -245,6 +258,7 @@ export class Patch {
     const knob = (k: string) => /^mod\d/.test(k) || !!this.find(k)?.p.knob || this.byId(k.split(':')[0])?.def.type === 'unknown';
     for (const k of this.moved.keys()) if (!knob(k)) this.moved.delete(k);
     for (const k of this.routes.keys()) if (!knob(k.slice(k.indexOf('>') + 1))) this.routes.delete(k);
+    for (const id of this.muted) if (!this.byId(id)) this.muted.delete(id);
     for (const id of this.off) if (!this.byId(id)) this.off.delete(id);
     if (!this.node) this.sel = this.tree.roots[0]?.nodes[0]?.id ?? '';
     if (!/^mod\d/.test(this.touched) && !this.find(this.touched)) this.touched = '';

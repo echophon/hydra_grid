@@ -1,15 +1,20 @@
 // The grid: pages of the instrument, one key handler for hardware and screen, one frame of LEDs.
 import type { Motion } from './motion';
 import { modulation } from './pages/modulation';
+import { createNav } from './pages/nav';
+import { overview } from './pages/overview';
 import { structure } from './pages/structure';
-import { H, W } from './pages/types';
+import { H, W, type Page } from './pages/types';
 import type { Patch } from './patch';
 
 export class Surface {
-  readonly pages;
+  readonly pages: Page[];
   page = 0;
   private held = new Set<string>();
-  constructor(private patch: Patch, motion: Motion) { this.pages = [structure(patch, motion), modulation(patch, motion)]; }
+  constructor(private patch: Patch, motion: Motion) {
+    const nav = createNav(patch); // shared: both pages are always at the same place in the code
+    this.pages = [structure(patch, motion, nav), modulation(patch, motion, nav), overview(patch, motion)];
+  }
   get current() { return this.pages[this.page]; }
 
   key(x: number, y: number, down: boolean, now: number) {
@@ -17,13 +22,18 @@ export class Surface {
     if (down === this.held.has(id)) return; // repeats, and key-ups of keys we already let go
     if (down) this.held.add(id); else this.held.delete(id);
     this.patch.message = '';
-    if (x === 15 && y === 7) { if (down) this.go(1 - this.page); return; }
+    if (x === 15 && y === 7) { if (down) this.go(this.next); return; }
+    if (this.page === 1 && x === 14 && y === 7) { if (down) this.go(2); return; }
     this.current.key(x, y, down, now);
   }
-  go(page: number) { this.current.release(); this.held.clear(); this.page = page; }
+  go(page: number) { this.current.release(); this.held.clear(); this.page = page; this.current.enter?.(); }
+  /** where x15 goes: structure ⇄ modulation, and overview → modulation */
+  private get next() { return this.page === 1 ? 0 : 1; }
+  /** a place in the code was clicked */
+  cursor(pos: number) { this.patch.selectAt(pos); this.current.cursor?.(); }
   release() { this.current.release(); this.held.clear(); }
   describe(x: number, y: number) {
-    return x === 15 && y === 7 ? `to the ${this.pages[1 - this.page].name} page` : this.current.describe(x, y);
+    return x === 15 && y === 7 ? `to the ${this.pages[this.next].name} page` : this.current.describe(x, y);
   }
   frame(now: number): number[][] {
     this.current.tick?.(now);

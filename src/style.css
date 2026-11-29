@@ -33,11 +33,13 @@ footer #note { margin-right: auto; }
 .vgrid { flex: none; width: var(--grid); align-self: flex-start; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; user-select: none; touch-action: none; }
 .cell { aspect-ratio: 1; border-radius: 2px; cursor: pointer; background: color-mix(in srgb, var(--amber) calc(var(--lv, 0) * 100%), #2b2f35); }
 /* a name and waveform beside each modulator's row */
-#rows { flex: none; width: 190px; margin-left: -8px; font-size: 12px; }
+#rows { flex: none; width: 236px; margin-left: -8px; font-size: 12px; }
 #rows:empty { display: none; }
-.row { height: calc((var(--grid) + 2px) / 16); line-height: calc((var(--grid) + 2px) / 16 - 2px); display: grid; grid-template-columns: 52px 1fr 48px; gap: 6px; color: #aab0b8; white-space: nowrap; }
+.row { height: calc((var(--grid) + 2px) / 16); line-height: calc((var(--grid) + 2px) / 16 - 2px); display: grid; grid-template-columns: 112px 56px 56px; gap: 6px; color: #aab0b8; white-space: nowrap; }
 .row canvas { width: 100%; height: calc(100% - 4px); align-self: center; }
 .row.selected { color: #fff; font-weight: bold; }
+.row span { overflow: hidden; text-overflow: ellipsis; }
+.row.dim { color: #757c86; }
 .row span:last-child { text-align: right; }
 #details { width: 470px; min-width: 0; flex: 0 1 auto; font-size: 12px; color: #c5cad2; }
 #details b { color: #fff; }

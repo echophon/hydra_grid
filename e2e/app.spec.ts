@@ -54,7 +54,7 @@ test('the highlight follows the grid, and the grid follows the cursor', async ({
   await key(page, 1, 0); await key(page, 12, 2);
   expect(await marked(page, 'selected')).toMatch(/^\.rotate\(0\.8→[\d.-]+\)$/);
   expect(await marked(page, 'touched')).toBe('0.8');
-  await key(page, 15, 7); await key(page, 4, 0);
+  await key(page, 15, 7); await key(page, 14, 7); await key(page, 4, 0);
   expect(await marked(page, 'selected')).toBe('shape(60)');
   expect(await marked(page, 'modulated')).toBe('60');
   await page.getByText('noise', { exact: true }).last().click();
@@ -108,7 +108,7 @@ test('a running camera isn’t restarted by structure edits', async ({ page }) =
 });
 
 test('everything survives a reload', async ({ page }) => {
-  await key(page, 4, 0); await key(page, 0, 6); await key(page, 15, 7); await key(page, 1, 5);
+  await key(page, 4, 0); await key(page, 0, 6); await key(page, 15, 7); await key(page, 8, 2);
   await page.waitForTimeout(700);
   const s = await page.evaluate(() => (window as any).hydraGrid.patch.save());
   await page.reload();
@@ -137,8 +137,8 @@ test('the marks are painted over the text tint, not under it', async ({ page }) 
   expect(await page.locator('.code-text .m-selected').count()).toBeGreaterThan(0);
 });
 
-test('modulation: select a modulator, see in the code what it moves; hold a crossing for depth', async ({ page }) => {
-  await key(page, 15, 7);
+test('overview: select a modulator, see in the code what it moves; hold a crossing for depth', async ({ page }) => {
+  await key(page, 15, 7); await key(page, 14, 7);
   await key(page, 1, 0); await key(page, 4, 0);
   await key(page, 0, 0);
   expect(await page.locator('.m-target').allTextContents()).toEqual(['12', '60']);
@@ -158,6 +158,23 @@ test('modulation: select a modulator, see in the code what it moves; hold a cros
   await page.setViewportSize({ width: 1024, height: 700 });
   const d = (await page.locator('#details').boundingBox())!;
   expect(d.x + d.width).toBeLessThanOrEqual(1024);
+});
+
+test('modulation: the structure page through a modulator', async ({ page }) => {
+  await key(page, 1, 0, 400); await key(page, 2, 0); // inside modulateScale, repeat(7,7)
+  expect(await marked(page, 'selected')).toBe('.repeat(7,7)');
+  const names = () => page.locator('.row span:first-child').allTextContents().then((t) => t.slice(2, 6));
+  const before = await names();
+  expect(before.slice(0, 2)).toEqual(['repeatX', 'repeatY']);
   await key(page, 15, 7);
-  expect(await page.locator('.row').count()).toBe(0);
+  expect(await marked(page, 'selected')).toBe('.repeat(7,7)');
+  expect(await names()).toEqual(before);
+  await key(page, 0, 7); await key(page, 10, 2); await key(page, 10, 3);
+  expect(await page.locator('#note').textContent()).toContain('sine → repeat repeatY: 22%');
+  await key(page, 4, 7); await key(page, 0, 7);
+  expect(await marked(page, 'target')).toBe('7'); // the other one is the touched number
+  await key(page, 5, 7); await key(page, 0, 7, 450);
+  expect((await names())[0]).toBe('speed');
+  await page.locator('.cm-content').getByText('2.9', { exact: true }).click(); // clicking in the code comes back out
+  await expect(page.locator('.row span:first-child').nth(2)).toHaveText('frequency');
 });

@@ -1,173 +1,180 @@
-// Page 2: select, then apply. Select a modulator, a number, or a crossing (a modulator on a number); the
-// bottom row is a fader for whatever is selected. Pressing selects; only a short tap connects.
+// Page 2: the structure page seen through a modulator. Same function, same parameters, same rows — the
+// faders set how deeply the chosen modulator moves each one. Holding a modulator goes inside it: its own
+// settings, and what moves them.
 import { HOLD_MS, MAX_DEPTH, RATE } from '../config';
 import { MODS } from '../mods';
 import type { Motion } from '../motion';
-import type { Patch } from '../patch';
+import { keyOf, type Patch } from '../patch';
 import { clamp, rangeOf, toPos, toVal } from '../ranges';
-import { fmt } from '../tree';
+import { fmt, type Node } from '../tree';
+import { createFingers, isParam, ROWS, type Nav } from './nav';
 import { W, type Page } from './types';
 
-const COLS = W - 1; // x1–15; x0 is the modulators
-const F0 = 2, FN = 11; // the fader: row 7, x2–12
-const NUMBERS = 6, BOTTOM = 7; // rows
-
-interface Fader { label: string; text: string; pos: number; set(pos: number): void }
-/** depth is finer near zero */
-const depthAt = (pos: number) => Math.max(0.01, MAX_DEPTH * pos * pos);
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const TOP = W - 1;
+/** depth is finer near zero; x0 is off */
+const depthAt = (x: number) => MAX_DEPTH * (x / TOP) ** 2;
+const xAt = (depth: number) => TOP * Math.sqrt(depth / MAX_DEPTH);
 
-export function modulation(patch: Patch, motion: Motion): Page {
-  let bank = 0;
-  let what: 'speed' | 'depth' = 'speed'; // which of a modulator's two settings the fader (and modulating it) is about
-  let followed = '';
-  const heldMods: number[] = [];
-  /** crossings being pressed: tap connects on release, hold doesn't */
-  const pending = new Map<string, { mod: number; key: string; at: number }>();
-  const heldNumbers = new Map<number, { key: string; at: number }>();
-  let fingers: number[] = [];
-  let clearAt: number | null = null;
+const HINT = 'row 0    chain: tap = select, hold a bright one = go inside\nrow 1    where you are: tap = back out\nrows 2–5 how much the modulator moves each parameter (x0 = off)\nrow 6    mute · spread · disconnect · − speed + · undo · more\nrow 7    modulators: tap = choose, hold = go inside it\n         hold one + tap row 0: spread it over that function\n         x14 overview · x15 to the structure page';
 
-  const all = () => patch.columns();
-  const banks = () => Math.max(1, Math.ceil(all().length / COLS));
-  const bankNow = () => Math.min(bank, banks() - 1);
-  const cols = () => all().slice(bankNow() * COLS, (bankNow() + 1) * COLS);
-  const isMod = (key: string) => /^mod\d/.test(key);
-  const name = (key: string) => {
-    if (isMod(key)) { const [m, w] = key.slice(3).split(':'); return `${MODS[+m].name}’s ${w}`; }
-    const f = patch.find(key);
-    if (!f) return '';
-    const same = patch.tree.nodes.filter((m) => m.name === f.n.name);
-    return `${f.n.name}${same.length > 1 ? ` #${same.indexOf(f.n) + 1}` : ''} ${f.p.name}`;
+export function modulation(patch: Patch, motion: Motion, nav: Nav): Page {
+  let chosen = 0;
+  let inside = -1; // the modulator we've gone into
+  let press: { m: number; at: number; before: number; used: boolean; told: boolean } | null = null;
+  const fingers = createFingers();
+
+  const spreadable = (n: Node) => { const k = n.params.filter((p) => p.knob), w = k.filter((p) => p.written); return w.length ? w : k; };
+  const within = (n: Node): Node[] => [n, ...(n.child?.nodes.flatMap(within) ?? [])];
+  const choose = (m: number) => { chosen = m; patch.mod = m; };
+  const enter = (m: number) => { inside = m; if (patch.touched.startsWith('mod')) patch.touched = ''; };
+  const movedBy = (key: string) => MODS.flatMap((m, i) => (i !== chosen && patch.depth(i, key) ? [m.name] : []));
+  const away = (n: Node) => Math.max(0, ...n.params.map((p) => (p.knob && patch.routed(keyOf(n, p)) ? Math.abs(motion.pos(keyOf(n, p)) - clamp(toPos(rangeOf(n, p), patch.base(n, p)))) : 0)));
+  const isMoved = (n: Node) => n.params.some((p) => patch.routed(keyOf(n, p)));
+
+  /** what each of rows 2–5 is about */
+  interface Row { name: string; key: string; kind: 'depth' | 'value' | 'code'; text: string; x: number; set(x: number): void; pos: number }
+  const depthRow = (name: string, key: string, pos: number, now: number): Row => {
+    const d = patch.depth(chosen, key);
+    return {
+      name, key, kind: 'depth', text: d ? pct(d) : 'off', x: xAt(d), pos,
+      set: (x) => { patch.checkpoint(`${chosen}>${key}`, now); patch.setDepth(chosen, key, depthAt(x)); patch.touched = key; },
+    };
   };
-  const movers = (key: string) => MODS.flatMap((m, i) => (patch.depth(i, key) ? [m.name] : []));
-  const routeText = (m: number, key: string) => `${MODS[m].name} → ${name(key)}: ${patch.depth(m, key) ? pct(patch.depth(m, key)) : 'not connected'}`;
-
-  function fader(): Fader | undefined {
-    const m = patch.mod, key = patch.touched;
-    if (m >= 0 && key) {
-      const d = patch.depth(m, key);
-      return { label: `${MODS[m].name} → ${name(key)}, depth`, text: d ? pct(d) : 'not connected', pos: Math.sqrt(d / MAX_DEPTH), set: (p) => patch.route(m, key, depthAt(p)) };
+  function row(y: number, now = 0): Row | undefined {
+    if (inside >= 0) {
+      const m = inside, what = y % 2 ? 'depth' : 'speed';
+      if (y >= 4) return depthRow(`${what} ← ${MODS[chosen].name}`, `mod${m}:${what}`, 0, now);
+      const speed = what === 'speed';
+      return {
+        name: what, key: '', kind: 'value', pos: 0, text: speed ? `${fmt(patch.rates[m])}/s` : pct(patch.amounts[m]),
+        x: TOP * (speed ? clamp(toPos(RATE, patch.rates[m])) : patch.amounts[m]),
+        set: (x) => { if (speed) patch.rates[m] = +toVal(RATE, x / TOP).toPrecision(3); else patch.amounts[m] = x / TOP; },
+      };
     }
-    if (m >= 0 && what === 'speed')
-      return { label: `${MODS[m].name} speed`, text: `${fmt(patch.rates[m])} cycles/s`, pos: clamp(toPos(RATE, patch.rates[m])), set: (p) => { patch.rates[m] = +toVal(RATE, p).toPrecision(3); } };
-    if (m >= 0)
-      return { label: `${MODS[m].name} overall depth`, text: pct(patch.amounts[m]), pos: patch.amounts[m], set: (p) => { patch.amounts[m] = p; } };
-    const f = patch.find(key);
-    if (!f?.p.knob) return;
-    const r = rangeOf(f.n, f.p), v = patch.base(f.n, f.p);
-    return { label: `${name(key)} value`, text: fmt(v), pos: clamp(toPos(r, v)), set: (p) => patch.set(f.n, f.p, +toVal(r, p).toPrecision(3)) };
+    const n = patch.node, p = nav.param(y);
+    if (!n || !p) return;
+    const key = keyOf(n, p);
+    if (!p.knob) return { name: p.name, key, kind: 'code', text: p.text ?? '?', x: 0, pos: 0, set: () => { patch.touched = key; patch.message = `${p.name} is ${p.text ?? 'not a number'}: yours, in code`; } };
+    return depthRow(p.name, key, motion.pos(key) * TOP, now);
   }
-  function status(): string {
-    const f = fader();
-    if (!f) return 'nothing selected';
-    let s = `${f.label}: ${f.text}`;
-    if (patch.mod < 0) { const m = movers(patch.touched); s += m.length ? `   moved by ${m.join(', ')}` : '   not modulated'; }
-    else if (!patch.touched) { const n = patch.targets(patch.mod).length; s += `   moves ${n || 'no'} number${n === 1 ? '' : 's'}`; }
-    return s;
+  function rowText(y: number) {
+    const r = row(y);
+    if (!r) return '';
+    if (r.kind === 'code') return `${patch.node!.name} ${r.name} = ${r.text}`;
+    if (inside >= 0) return r.kind === 'value' ? `${MODS[inside].name} ${r.name}: ${r.text}` : `${MODS[chosen].name} → ${MODS[inside].name}’s ${y % 2 ? 'depth' : 'speed'}: ${r.text}`;
+    const others = movedBy(r.key);
+    return `${MODS[chosen].name} → ${patch.node!.name} ${r.name}: ${r.text}${others.length ? `   also moved by ${others.join(', ')}` : ''}${patch.muted.has(patch.sel) ? '   (muted)' : ''}`;
   }
-  const say = () => { patch.message = status(); };
+  const modText = (m: number) => { const n = patch.targets(m).length; return `${MODS[m].name}: ${fmt(patch.rates[m])} cycles/s, moves ${n || 'no'} number${n === 1 ? '' : 's'}`; };
+  const faster = (f: number) => { const m = inside >= 0 ? inside : chosen; patch.rates[m] = +clamp(patch.rates[m] * f, RATE[0], RATE[1]).toPrecision(3); patch.message = modText(m); };
+  function spread(nodes: Node[], what: string) {
+    const keys = nodes.flatMap((n) => spreadable(n).map((p) => keyOf(n, p))).filter((k) => !patch.depth(chosen, k));
+    if (keys.length) { patch.checkpoint(); for (const k of keys) patch.toggleRoute(chosen, k); }
+    patch.message = keys.length ? `${MODS[chosen].name} → ${keys.length} number${keys.length === 1 ? '' : 's'} of ${what}` : `${MODS[chosen].name} already moves everything in ${what}`;
+  }
+  const verbs: (() => void)[] = [
+    () => { const n = patch.node; if (inside < 0 && n) { patch.checkpoint(); if (!patch.muted.delete(n.id)) patch.muted.add(n.id); patch.message = `${n.name}: modulation ${patch.muted.has(n.id) ? 'muted' : 'on'}`; } },
+    () => { const n = patch.node; if (inside < 0 && n) spread([n], n.name); },
+    () => {
+      if (inside >= 0) { patch.checkpoint(); for (const w of ['speed', 'depth']) patch.disconnect(-1, `mod${inside}:${w}`, false); patch.message = `nothing moves ${MODS[inside].name} now`; return; }
+      const n = patch.node;
+      if (!n || !isMoved(n)) { patch.message = 'nothing to disconnect'; return; }
+      patch.checkpoint();
+      for (const p of n.params) patch.disconnect(-1, keyOf(n, p), false);
+      patch.message = `${n.name} disconnected`;
+    },
+    () => faster(1 / 1.5),
+    () => faster(1.5),
+    () => patch.undo(),
+    () => { if (inside < 0) nav.toggleMore(); },
+  ];
+  const VERBS = () => (inside >= 0 ? ['', '', `disconnect everything that moves ${MODS[inside].name}`, `${MODS[inside].name} slower`, `${MODS[inside].name} faster`, 'undo', '']
+    : ['mute this function’s modulation', `spread ${MODS[chosen].name} over this function`, 'disconnect this function', `${MODS[chosen].name} slower`, `${MODS[chosen].name} faster`, 'undo', 'more parameters']);
 
   return {
     name: 'modulation',
-    hint: 'x0       select a modulator\n         (hold one, tap another: modulate that one)\nrows 0–5 tap = connect / disconnect, hold = select for depth\nrow 6    tap = select a number, hold = push to its maximum\nrow 7    x0–1 bank · x2–12 fader for what’s selected\n         x13 modulator: speed or depth\n         x14 disconnect what’s selected (hold = everything)\n         x15 to the structure page',
-    release() { heldMods.length = 0; pending.clear(); heldNumbers.clear(); fingers = []; clearAt = null; motion.push.clear(); },
+    get hint() {
+      return inside < 0 ? HINT : `inside ${MODS[inside].name}\nrow 0    the modulators: tap = inside that one\nrow 1    tap = back out to the code\nrows 2–3 its speed and depth\nrows 4–5 how much the modulator in row 7 moves those (x0 = off)\nrow 6    x2 disconnect · x3–4 slower, faster · x5 undo\nrow 7    which modulator moves it`;
+    },
+    enter() { if (patch.mod >= 0) chosen = patch.mod; patch.mod = chosen; inside = -1; if (patch.touched.startsWith('mod')) patch.touched = ''; },
+    release() { nav.release(); fingers.clear(); press = null; },
+    cursor() { inside = -1; },
     key(x, y, down, now) {
-      const id = `${x},${y}`;
       if (!down) {
-        const p = pending.get(id);
-        pending.delete(id);
-        if (p) { // let go before it became a hold
-          if (now - p.at < HOLD_MS && (!isMod(p.key) ? !!patch.find(p.key) : true)) { patch.selectRoute(p.mod, p.key); patch.toggleRoute(p.mod, p.key); say(); }
-          return;
-        }
-        if (x === 0 && y < NUMBERS) { const i = heldMods.indexOf(y); if (i >= 0) heldMods.splice(i, 1); }
-        if (y === NUMBERS) { heldNumbers.delete(x); motion.push.delete(String(x)); }
-        if (y === BOTTOM) {
-          fingers = fingers.filter((f) => f !== x);
-          if (x === 14 && clearAt !== null) { clearAt = null; patch.disconnect(patch.mod, patch.touched); say(); }
+        if (isParam(y)) fingers.up(x, y);
+        if (y < 2) nav.key(x, y, false, now);
+        if (y === 7 && press?.m === x) {
+          const p = press;
+          press = null;
+          if (!p.used && now - p.at >= HOLD_MS) { choose(p.before); enter(x); patch.message = `inside ${MODS[x].name}`; }
         }
         return;
       }
-      if (y < NUMBERS && x === 0) {
-        if (heldMods.length) { // the held modulator modulates this one
-          const key = `mod${y}:${what}`;
-          patch.selectRoute(heldMods[0], key);
-          pending.set(id, { mod: heldMods[0], key, at: now });
-        } else { heldMods.push(y); patch.selectMod(y); }
-        say();
-      } else if (y < NUMBERS) {
-        const c = cols()[x - 1];
-        if (!c) return;
-        patch.selectRoute(y, c.key);
-        pending.set(id, { mod: y, key: c.key, at: now });
-        say();
-      } else if (y === NUMBERS) {
-        const c = cols()[x - 1];
-        if (!c) return;
-        patch.selectNumber(c.key);
-        heldNumbers.set(x, { key: c.key, at: now });
-        say();
-      } else if (x < F0) { bank = clamp(bankNow() + (x ? 1 : -1), 0, banks() - 1); patch.message = `bank ${bank + 1} of ${banks()}`; }
-      else if (x < F0 + FN) {
-        pending.clear(); // a crossing held while using the fader isn't a tap
-        const at = fingers.length ? (x + fingers.at(-1)!) / 2 : x; // two fingers = halfway
-        fingers.push(x);
-        fader()?.set((at - F0) / (FN - 1));
-        say();
-      } else if (x === 13) {
-        what = what === 'speed' ? 'depth' : 'speed';
-        if (patch.mod >= 0) { patch.selectMod(patch.mod); say(); } else patch.message = `modulators: ${what}`;
-      } else if (x === 14) clearAt = now;
-    },
-    tick(now) {
-      for (const [id, p] of pending) if (now - p.at >= HOLD_MS) { pending.delete(id); say(); }
-      for (const [x, h] of heldNumbers) if (now - h.at >= HOLD_MS && !motion.push.has(String(x))) { motion.push.set(String(x), h.key); patch.message = `${name(h.key)}: pushed to its maximum`; }
-      if (clearAt !== null && now - clearAt >= HOLD_MS) { clearAt = null; patch.clearRoutes(); patch.message = 'everything disconnected'; }
-      if (patch.touched !== followed) { // a number selected elsewhere (the code, the other page): show its bank
-        followed = patch.touched;
-        const i = all().findIndex((c) => c.key === followed);
-        if (i >= 0 && !heldNumbers.size && !pending.size) bank = Math.floor(i / COLS);
+      if (press && y === 0) { // modulator held: give it to the function tapped
+        press.used = true;
+        if (inside >= 0) return;
+        const n = nav.at(x);
+        if (n) spread(within(n), n.child ? `${n.name} and what’s inside` : n.name);
+        return;
+      }
+      if (inside >= 0 && y === 0) { if (MODS[x]) { enter(x); patch.message = `inside ${MODS[x].name}`; } }
+      else if (inside >= 0 && y === 1) { if (x === 0) { inside = -1; patch.message = `back to ${patch.node?.name ?? 'the code'}`; } }
+      else if (y < 2) nav.key(x, y, true, now);
+      else if (isParam(y)) { if (press) press.used = true; row(y, now)?.set(fingers.down(x, y)); patch.message ||= rowText(y); }
+      else if (y === 6) verbs[x]?.();
+      else if (MODS[x]) {
+        if (!press) press = { m: x, at: now, before: chosen, used: false, told: false };
+        choose(x);
+        patch.message = modText(x);
       }
     },
-    slides: (x, y) => y === BOTTOM && x >= F0 && x < F0 + FN,
+    tick(now) {
+      nav.tick(now);
+      if (press && !press.used && !press.told && now - press.at >= HOLD_MS) { press.told = true; patch.message = inside >= 0 ? `let go: inside ${MODS[press.m].name}` : `let go: inside ${MODS[press.m].name}. Tap row 0: spread it`; }
+    },
+    slides: (_x, y) => isParam(y),
     draw(put) {
-      const held = heldMods[0];
+      if (inside >= 0) {
+        MODS.forEach((_, m) => put(m, 0, m === inside ? 15 : 4 + 3 * clamp(motion.signal[m], -1, 1)));
+        put(0, 1, 8);
+      } else nav.draw(put, (n) => {
+        const all = within(n), on = all.some(isMoved);
+        return (n.child ? 7 : 3) + (on ? 2 + 12 * Math.min(0.4, Math.max(...all.map(away))) : 0);
+      });
+      const muted = inside < 0 && patch.muted.has(patch.sel);
+      for (let y = 2; y < 2 + ROWS; y++) {
+        const r = row(y);
+        if (!r) continue;
+        if (r.kind === 'code') { for (let x = 0; x < W; x += 3) put(x, y, 1); continue; }
+        const off = r.kind === 'depth' && r.x === 0;
+        const floor = r.kind === 'depth' && movedBy(r.key).length ? 2 : 0; // another modulator is at work here
+        for (let x = 0; x < W; x++)
+          put(x, y, Math.max(floor, x <= r.x && !off ? (muted ? 2 : 4) : 0, off ? (x === 0 ? 4 : 0) : (muted ? 6 : 14) * (1 - Math.abs(x - r.x)), r.kind === 'depth' && patch.routed(r.key) ? 7 * (1 - Math.abs(x - r.pos)) : 0));
+      }
+      const canDo = VERBS();
+      verbs.forEach((_, x) => put(x, 6, !canDo[x] ? 0 : x === 0 ? (muted ? 13 : 4) : x === 5 ? (patch.canUndo ? 5 : 1) : x === 6 ? nav.moreLevel() : 4));
       MODS.forEach((_, m) => {
-        const sel = patch.mod === m;
-        const target = held !== undefined && held !== m && patch.depth(held, `mod${m}:${what}`) > 0;
-        put(0, m, (sel ? 12 : target ? 8 : 3) + (sel || target ? 3 : 2) * clamp(motion.signal[m], -1, 1));
+        const here = inside >= 0 ? ['speed', 'depth'].some((w) => patch.depth(m, `mod${inside}:${w}`)) : !!patch.node?.params.some((p) => patch.depth(m, keyOf(patch.node!, p)));
+        put(m, 7, (m === chosen ? 12 : here ? 7 : 3) + (m === chosen ? 3 : 2) * clamp(motion.signal[m], -1, 1));
       });
-      let stripe = 0;
-      let last = '';
-      cols().forEach((c, i) => {
-        const x = i + 1, number = patch.touched === c.key;
-        if (c.n.id !== last) { stripe = 1 - stripe; last = c.n.id; } // neighbouring functions alternate in brightness
-        MODS.forEach((_, m) => {
-          const d = patch.depth(m, c.key), here = number && patch.mod === m;
-          // brightness is depth only: the movement shows in x0 and row 6
-          put(x, m, here ? (d ? 15 : 6) : d ? 6 + 7 * Math.sqrt(d / MAX_DEPTH) : number || patch.mod === m ? 2 : 0);
-        });
-        const f = rangeOf(c.n, c.p), away = Math.abs(motion.pos(c.key) - clamp(toPos(f, patch.base(c.n, c.p))));
-        put(x, NUMBERS, number ? 15 : 2 + stripe * 2 + 9 * Math.min(1, away * 3));
-      });
-      put(0, BOTTOM, bankNow() > 0 ? 6 : 1);
-      put(1, BOTTOM, bankNow() < banks() - 1 ? 6 : 1);
-      const f = fader();
-      if (f) for (let i = 0; i < FN; i++) { const at = f.pos * (FN - 1); put(F0 + i, BOTTOM, Math.max(1, i <= at ? 4 : 0, 14 * (1 - Math.abs(i - at)))); }
-      put(13, BOTTOM, what === 'depth' ? 10 : 3);
-      put(14, BOTTOM, patch.routes.size ? 5 : 1);
+      put(14, 7, 5);
     },
     describe(x, y) {
-      const c = cols()[x - 1];
-      if (y < NUMBERS && !x) return `${MODS[y].name}: ${fmt(patch.rates[y])} cycles/s, moves ${patch.targets(y).map(name).join(', ') || 'nothing'}`;
-      if (y < NUMBERS) return c ? routeText(y, c.key) : '';
-      if (y === NUMBERS) return c ? `${name(c.key)} = ${fmt(patch.base(c.n, c.p))}${movers(c.key).length ? `, moved by ${movers(c.key).join(', ')}` : ''}` : '';
-      if (x < F0) return `bank ${bankNow() + 1} of ${banks()}`;
-      if (x < F0 + FN) return status();
-      return x === 13 ? `modulators: ${what}` : x === 14 ? 'disconnect what’s selected (hold: everything)' : '';
+      if (inside >= 0 && y === 0) return MODS[x] ? `inside ${MODS[x].name}` : '';
+      if (inside >= 0 && y === 1) return x ? '' : `back out to ${patch.node?.name ?? 'the code'}`;
+      if (y < 2) return nav.describe(x, y);
+      if (isParam(y)) return rowText(y);
+      if (y === 6) return VERBS()[x] ?? '';
+      return MODS[x] ? `${modText(x)}   hold: go inside` : x === 14 ? 'overview: every number at once' : '';
     },
-    status,
-    rows: () => MODS.map((m, i) => ({ name: m.name, signal: motion.signal[i], rate: patch.rates[i], moves: patch.targets(i).length, selected: patch.mod === i })),
+    rows() {
+      const label = (y: number) => { const r = row(y); return r ? { name: r.name, text: r.text, signal: r.key && r.kind === 'depth' && inside < 0 && patch.routed(r.key) ? motion.pos(r.key) * 2 - 1 : undefined, selected: !!r.key && r.key === patch.touched } : { name: '', text: '' }; };
+      return [
+        { name: inside >= 0 ? 'modulators' : 'chain', text: '', dim: true }, { name: inside >= 0 || patch.path.length ? 'back out' : '', text: '', dim: true },
+        label(2), label(3), label(4), label(5), { name: '', text: '' },
+        { name: MODS[chosen].name, text: `moves ${patch.targets(chosen).length}`, signal: motion.signal[chosen], selected: true },
+      ];
+    },
   };
 }

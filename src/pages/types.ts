@@ -10,7 +10,11 @@ export interface Page {
   /** what's selected, in words */
   status?(): string;
   /** names beside the on-screen grid's rows */
-  rows?(): { name: string; signal: number; rate: number; moves: number; selected: boolean }[];
+  rows?(): { name: string; text: string; signal?: number; selected?: boolean; dim?: boolean }[];
+  /** the page is opened */
+  enter?(): void;
+  /** something was clicked in the code */
+  cursor?(): void;
   describe(x: number, y: number): string;
   /** may a mouse slide from key to key here? */
   slides?(x: number, y: number): boolean;
