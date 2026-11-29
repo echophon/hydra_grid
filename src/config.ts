@@ -11,15 +11,19 @@ export const PALETTE = [
 /** row 6, x10–15: what each key puts in place of the chain's source (up to 6) */
 export const SOURCES = ['osc(12,0.1,1.6)', 'noise(3)', 'shape(60)', 'voronoi(5)', 'gradient(0.1)', 'src(o0)'];
 
-/** modulator speeds, in cycles per second */
-export const SPEEDS = [0.05, 0.2, 0.6, 2];
-/** off, light, medium, deep: how much of a parameter's range a modulator covers each way */
-export const DEPTHS = [0, 0.06, 0.18, 0.5];
-/** hold a key this long to go inside a function */
+/** hold a key this long to hold it rather than tap it */
 export const HOLD_MS = 300;
 
 export type Range = [min: number, max: number, log?: boolean];
 const PI = Math.PI;
+/** modulator speed fader, in cycles per second */
+export const RATE: Range = [0.02, 8, true];
+/** each modulator's starting speed: sine, ramp, pulse, decay, steps, wander */
+export const RATES = [0.2, 0.2, 0.2, 0.6, 0.6, 0.2];
+/** the deepest a connection goes: this much of the parameter's range, each way */
+export const MAX_DEPTH = 0.5;
+/** what a tap connects with */
+export const TAP_DEPTH = 0.18;
 /** fader ranges: 'function.param' is looked up first, then 'param' */
 export const RANGES: Record<string, Range> = {
   angle: [-PI, PI], frequency: [0.5, 120, true], sync: [-1, 1], 'osc.offset': [0, PI],

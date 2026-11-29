@@ -21,6 +21,7 @@ Press **Connect grid** (stop serialosc first), or click the grid on screen.
 | orange number | the number you touched last |
 | `→2.5` | a value set on the grid, not in the code until **Capture** (Ctrl+Shift+Enter) |
 | blue wavy underline | a modulated number |
+| blue background | moved by the selected modulator |
 | struck through | bypassed |
 
 **Ctrl/Cmd+Enter** runs what you typed. The grid won't touch code that doesn't parse.
@@ -47,11 +48,18 @@ its arguments are yours, in code. An extension runs with full access to the page
 
 ## Modulation page
 
-- **rows 0–5** sine, ramp, pulse, decay, steps, wander. **Columns** are the numbers in your code, in order. Press a
-  crossing for light → medium → deep → off.
-- **row 6** what each number is getting; hold = push it to its maximum.
-- **row 7** x0–4 banks of columns · x5 the modulators' own speed and depth · x6–11 pick a modulator · x12–13 its
-  speed · x14 clear · x15 back.
+Select something, then apply. The modulators always run; connecting one to a number makes the number move.
+
+- **x0, rows 0–5** the modulators: sine, ramp, pulse, decay, steps, wander. Each pulses with its signal. Press to select:
+  the code marks (in blue) every number it moves. **Hold one and tap another** to modulate that one.
+- **x1–15, rows 0–5** a column per number in your code, in order. **Tap** = connect / disconnect. **Hold** = select
+  without changing anything, then set its depth with the fader. Brightness is depth.
+- **row 6** the numbers: tap = select (highlighted in the code), hold = push it to its maximum. They flicker as they move.
+- **row 7** x0–1 bank of columns · **x2–12 a fader for whatever is selected**: a connection's depth, a modulator's speed
+  (x13 switches to its overall depth, and so does what "hold one and tap another" reaches), or a number's value ·
+  x14 disconnects what's selected, held: everything (undo on the structure page) · x15 back.
+
+Clicking a number in the code selects it here too.
 
 ## Making it yours
 

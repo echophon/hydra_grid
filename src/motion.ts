@@ -1,6 +1,5 @@
 // Values over time: the modulators (which can modulate each other), smoothing, and speeds that can
 // change without the picture jumping.
-import { DEPTHS, SPEEDS } from './config';
 import { defs } from './defs';
 import { MODS } from './mods';
 import { keyOf, type Patch } from './patch';
@@ -26,7 +25,7 @@ export class Motion {
   reset() { this.now.clear(); this.travel.clear(); this.push.clear(); }
   sum(key: string) {
     let s = 0;
-    for (let m = 0; m < MODS.length; m++) { const d = this.patch.routes.get(`${m}>${key}`); if (d) s += DEPTHS[d] * this.signal[m]; }
+    for (let m = 0; m < MODS.length; m++) { const d = this.patch.routes.get(`${m}>${key}`); if (d) s += d * this.signal[m]; }
     return s;
   }
   /** where a parameter is now, 0..1 of its range */
@@ -50,8 +49,8 @@ export class Motion {
     // modulators read each other's previous values, so they may form loops
     const faster = MODS.map((_, m) => 2 ** (6 * this.sum(`mod${m}:speed`)));
     const deeper = MODS.map((_, m) => 1 + 2 * this.sum(`mod${m}:depth`));
-    this.phase = this.phase.map((p, m) => p + dt * SPEEDS[this.patch.modSpeed[m]] * faster[m]);
-    this.signal = MODS.map((mod, m) => clamp(mod.at(this.phase[m]) * deeper[m], -2, 2));
+    this.phase = this.phase.map((p, m) => p + dt * this.patch.rates[m] * faster[m]);
+    this.signal = MODS.map((mod, m) => clamp(mod.at(this.phase[m]) * this.patch.amounts[m] * deeper[m], -2, 2));
 
     const pushed = new Set(this.push.values());
     const seen = new Set<string>();

@@ -177,25 +177,27 @@ describe('saving', () => {
     const p = new Patch(START);
     const n = nth(p, 'noise', 1);
     p.set(n, n.params[0], 7); pick(p, 'rotate', 2); p.bypass();
-    p.routes.set(`5>${keyOf(n, n.params[0])}`, 3); p.routes.set('0>mod1:speed', 1); p.modSpeed[2] = 3;
+    p.routes.set(`5>${keyOf(n, n.params[0])}`, 0.4); p.routes.set('0>mod1:speed', 0.1); p.rates[2] = 3; p.amounts[1] = 0.5;
     const q = new Patch(p.save());
     expect(q.save()).toBe(p.save());
     expect(q.text).toBe(p.text.replace(/\n$/, '') + '\n');
     expect(q.seen()).toBe(p.seen());
-    expect(q.modSpeed[2]).toBe(3);
+    expect(q.rates[2]).toBe(3);
+    expect(q.amounts[1]).toBe(0.5);
     expect(q.routes.has('0>mod1:speed')).toBe(true);
   });
   it('finds its functions again when the saved file was edited elsewhere', () => {
     const p = new Patch('osc(1).rotate(0.1).rotate(0.2).out()');
-    p.routes.set(`0>${keyOf(nth(p, 'rotate', 1), nth(p, 'rotate', 1).params[0])}`, 2);
+    p.routes.set(`0>${keyOf(nth(p, 'rotate', 1), nth(p, 'rotate', 1).params[0])}`, 0.2);
     const q = new Patch(p.save().replace('osc(1)', '// hello\nosc(100, 0.5).hue(0.1)'));
-    expect(q.routes.get(`0>${keyOf(nth(q, 'rotate', 1), nth(q, 'rotate', 1).params[0])}`)).toBe(2);
+    expect(q.routes.get(`0>${keyOf(nth(q, 'rotate', 1), nth(q, 'rotate', 1).params[0])}`)).toBe(0.2);
   });
   it('still opens sessions saved by the first version', () => {
-    const q = new Patch('osc(1).rotate(0.1).out()\n// hydra_grid {"moved":[["1:angle",2]],"off":[1],"routes":[["0>0:frequency",3]],"speeds":[1,1,1,2,2,1]}');
+    const q = new Patch('osc(1).rotate(0.1).out()\n// hydra_grid {"moved":[["1:angle",2]],"off":[1],"routes":[["0>0:frequency",3]],"speeds":[3,1,1,2,2,0]}');
     expect(q.base(nth(q, 'rotate'), nth(q, 'rotate').params[0])).toBe(2);
     expect(q.off.size).toBe(1);
-    expect(q.routes.size).toBe(1);
+    expect([...q.routes.values()]).toEqual([0.5]);
+    expect(q.rates).toEqual([2, 0.2, 0.2, 0.6, 0.6, 0.05]);
   });
   it('opens plain code, and ignores a damaged state line', () => {
     expect(new Patch('osc().out()').text).toBe('osc().out()');

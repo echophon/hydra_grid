@@ -1,6 +1,6 @@
 // The patch being played: the code as a tree, plus what the grid adds to it — moved values, bypasses,
 // modulation routes, the selection — and undo. No DOM, no Hydra, no time.
-import { START } from './config';
+import { MAX_DEPTH, RATE, RATES, START, TAP_DEPTH } from './config';
 import { defs } from './defs';
 import { MODS } from './mods';
 import { edits, fmt, parseTree, rebuild, retype, write, type Chain, type Node, type Param, type Piece, type Tree } from './tree';
@@ -16,12 +16,17 @@ export class Patch {
   moved = new Map<string, number>();
   /** ids of bypassed functions */
   off = new Set<string>();
-  /** 'modulator>id:param' → depth 1–3 */
+  /** 'modulator>target' → depth, up to MAX_DEPTH. A target is 'id:param', or 'mod2:speed' / 'mod2:depth' */
   routes = new Map<string, number>();
-  modSpeed: number[] = [1, 1, 1, 2, 2, 1];
+  /** each modulator's speed (cycles/s) and overall depth (0–1) */
+  rates: number[] = [...RATES];
+  amounts: number[] = RATES.map(() => 1);
+  /** the selected modulator, or -1. With `touched` too: the connection between them. */
+  mod = -1;
+  private lastDepth = new Map<string, number>(); // a connection switched off and on again keeps its depth
   /** the selected function */
   sel = '';
-  /** the parameter touched last ('id:param'), for the code highlight */
+  /** the selected number ('id:param'; on the modulation page also a modulator's setting) */
   touched = '';
   message = '';
   private undos: Snapshot[] = [];
@@ -73,8 +78,12 @@ export class Patch {
     this.moved = new Map(); this.off = new Set(); this.routes = new Map(); this.undos = []; this.touched = ''; this.message = '';
     for (const [k, v] of state.moved ?? []) { const x = key(k); if (x && Number.isFinite(v)) this.moved.set(x, v); }
     for (const k of state.off ?? []) { const x = id(k); if (x) this.off.add(x); }
-    for (const [k, v] of state.routes ?? []) { const [m, d] = String(k).split('>'); const x = key(d ?? ''); if (x && MODS[+m] && [1, 2, 3].includes(v)) this.routes.set(`${m}>${x}`, v); }
-    this.modSpeed = [1, 1, 1, 2, 2, 1].map((v, m) => (Number.isInteger(state.speeds?.[m]) ? Math.max(0, Math.min(3, state.speeds[m])) : v));
+    for (const [k, v] of state.routes ?? []) { const [m, d] = String(k).split('>'); const x = key(d ?? ''); if (x && MODS[+m] && v > 0) this.routes.set(`${m}>${x}`, [0, 0.06, 0.18, 0.5][v] ?? Math.min(v, MAX_DEPTH)); } // whole numbers: levels, before 2026-11-29
+    const num = (v: unknown, or: number, a: number, b: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : or);
+    this.rates = RATES.map((r, m) => num(state.rates?.[m] ?? [0.05, 0.2, 0.6, 2][state.speeds?.[m]], r, RATE[0], RATE[1]));
+    this.amounts = RATES.map((_, m) => num(state.amounts?.[m], 1, 0, 1));
+    this.mod = -1;
+    this.lastDepth.clear();
     this.sel = '';
     this.tidy();
   }
@@ -85,7 +94,8 @@ export class Patch {
       moved: [...this.moved].map(([k, v]) => [ref(k), v]),
       off: [...this.off].map((id) => ref(id)),
       routes: [...this.routes].map(([k, v]) => [`${k.split('>')[0]}>${ref(k.split('>')[1])}`, v]),
-      speeds: this.modSpeed,
+      rates: this.rates,
+      amounts: this.amounts,
     };
     return `${this.text.replace(/\n$/, '')}\n${MARK}${JSON.stringify(state)}\n`;
   }
@@ -128,10 +138,32 @@ export class Patch {
   }
 
   // ---- edits
-  set(n: Node, p: Param, v: number) { this.moved.set(keyOf(n, p), v); this.touched = keyOf(n, p); }
-  select(n: Node | undefined) { if (!n) return; if (n.id !== this.sel) this.touched = ''; this.sel = n.id; }
+  set(n: Node, p: Param, v: number) { this.moved.set(keyOf(n, p), v); this.touched = keyOf(n, p); this.mod = -1; }
+  select(n: Node | undefined) { if (!n) return; this.mod = -1; if (n.id !== this.sel) this.touched = ''; this.sel = n.id; }
   selectAt(pos: number) { // the innermost function around a place in the text
     this.select(this.tree.nodes.filter((n) => n.at <= pos && pos <= n.end || (n.start < pos && pos <= n.end)).sort((a, b) => (a.end - a.start) - (b.end - b.start))[0]);
+    const n = this.node, p = n?.params.find((q) => q.knob && q.written && q.start <= pos && pos <= q.end);
+    this.touched = n && p ? keyOf(n, p) : '';
+  }
+  // modulation: select a modulator, a number, or the connection between them
+  selectNumber(key: string) { this.select(this.find(key)?.n); this.touched = key; this.mod = -1; }
+  selectMod(m: number) { this.mod = m; this.touched = ''; }
+  selectRoute(m: number, key: string) { this.select(this.find(key)?.n); this.mod = m; this.touched = key; }
+  depth(m: number, key: string) { return this.routes.get(`${m}>${key}`) ?? 0; }
+  /** what a modulator moves */
+  targets(m: number) { return [...this.routes.keys()].filter((k) => k.startsWith(`${m}>`)).map((k) => k.slice(k.indexOf('>') + 1)); }
+  route(m: number, key: string, depth: number) { this.routes.set(`${m}>${key}`, depth); }
+  toggleRoute(m: number, key: string) {
+    const k = `${m}>${key}`, d = this.routes.get(k);
+    if (d) { this.lastDepth.set(k, d); this.routes.delete(k); } else this.routes.set(k, this.lastDepth.get(k) ?? TAP_DEPTH);
+  }
+  /** disconnect one connection, all of a modulator's (key ''), or all of a number's (m -1) */
+  disconnect(m: number, key: string) {
+    if (m < 0 && !key) return;
+    const hit = [...this.routes.keys()].filter((k) => (m < 0 || k.startsWith(`${m}>`)) && (!key || k.endsWith(`>${key}`)));
+    if (!hit.length) return;
+    this.remember();
+    for (const k of hit) this.routes.delete(k);
   }
   insert(code: string) {
     const n = this.node;
@@ -215,6 +247,6 @@ export class Patch {
     for (const k of this.routes.keys()) if (!knob(k.slice(k.indexOf('>') + 1))) this.routes.delete(k);
     for (const id of this.off) if (!this.byId(id)) this.off.delete(id);
     if (!this.node) this.sel = this.tree.roots[0]?.nodes[0]?.id ?? '';
-    if (!this.find(this.touched)) this.touched = '';
+    if (!/^mod\d/.test(this.touched) && !this.find(this.touched)) this.touched = '';
   }
 }

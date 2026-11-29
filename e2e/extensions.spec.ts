@@ -58,7 +58,7 @@ test('what it adds can be inserted from the palette', async ({ page }) => {
 test('routes to an extension’s parameter survive a reload with a slow network', async ({ page }) => {
   await type(page, CODE);
   await expect.poll(() => g(page, "patch.tree.nodes.find(n => n.name === 'testMirror').params.length")).toBe(2);
-  await g(page, "patch.routes.set('0>' + patch.tree.nodes.find(n => n.name === 'testMirror').id + ':pos', 3)");
+  await g(page, "patch.routes.set('0>' + patch.tree.nodes.find(n => n.name === 'testMirror').id + ':pos', 0.4)");
   await page.waitForTimeout(700);
   slow = 2500;
   await page.reload({ waitUntil: 'domcontentloaded' });

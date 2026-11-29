@@ -29,15 +29,26 @@ footer { flex: none; display: flex; gap: 8px; align-items: center; justify-conte
 footer #note { margin-right: auto; }
 #reference { flex: none; display: flex; gap: 16px; align-items: stretch; align-self: flex-start; max-width: 100%; padding: 10px; border-radius: 6px; background: rgb(0 0 0 / 0.75); }
 #reference[hidden] { display: none; }
-.vgrid { flex: none; width: min(340px, 42vw); align-self: center; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; user-select: none; touch-action: none; }
+:root { --grid: min(340px, 42vw); }
+.vgrid { flex: none; width: var(--grid); align-self: flex-start; display: grid; grid-template-columns: repeat(16, 1fr); gap: 2px; user-select: none; touch-action: none; }
 .cell { aspect-ratio: 1; border-radius: 2px; cursor: pointer; background: color-mix(in srgb, var(--amber) calc(var(--lv, 0) * 100%), #2b2f35); }
-#details { width: 500px; min-width: 0; flex: 0 1 auto; font-size: 12px; color: #c5cad2; }
+/* a name and waveform beside each modulator's row */
+#rows { flex: none; width: 190px; margin-left: -8px; font-size: 12px; }
+#rows:empty { display: none; }
+.row { height: calc((var(--grid) + 2px) / 16); line-height: calc((var(--grid) + 2px) / 16 - 2px); display: grid; grid-template-columns: 52px 1fr 48px; gap: 6px; color: #aab0b8; white-space: nowrap; }
+.row canvas { width: 100%; height: calc(100% - 4px); align-self: center; }
+.row.selected { color: #fff; font-weight: bold; }
+.row span:last-child { text-align: right; }
+#details { width: 470px; min-width: 0; flex: 0 1 auto; font-size: 12px; color: #c5cad2; }
 #details b { color: #fff; }
 #hint { white-space: pre-wrap; }
 /* code ⇄ grid */
 .m-selected { background: #a05f00; padding: 2px 0; border-radius: 2px; }
 .m-touched { background: #ffa52e; border-radius: 2px; }
 .m-touched, .m-touched * { color: #1a1000 !important; }
+.m-target { background: #1f9fd6; border-radius: 2px; }
+.m-target, .m-target * { color: #001018 !important; }
 .m-modulated { text-decoration: underline wavy #5fd0ff; text-underline-offset: 3px; }
 .m-bypassed { opacity: 0.5; text-decoration: line-through #ff8b80; }
 .m-value { color: #ffb44d; font-size: 0.9em; background: #14100a; border-radius: 2px; }
+#status { color: #ffcc77; }

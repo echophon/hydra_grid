@@ -54,7 +54,7 @@ test('the highlight follows the grid, and the grid follows the cursor', async ({
   await key(page, 1, 0); await key(page, 12, 2);
   expect(await marked(page, 'selected')).toMatch(/^\.rotate\(0\.8→[\d.-]+\)$/);
   expect(await marked(page, 'touched')).toBe('0.8');
-  await key(page, 15, 7); await key(page, 3, 0);
+  await key(page, 15, 7); await key(page, 4, 0);
   expect(await marked(page, 'selected')).toBe('shape(60)');
   expect(await marked(page, 'modulated')).toBe('60');
   await page.getByText('noise', { exact: true }).last().click();
@@ -108,7 +108,7 @@ test('a running camera isn’t restarted by structure edits', async ({ page }) =
 });
 
 test('everything survives a reload', async ({ page }) => {
-  await key(page, 4, 0); await key(page, 0, 6); await key(page, 15, 7); await key(page, 0, 5);
+  await key(page, 4, 0); await key(page, 0, 6); await key(page, 15, 7); await key(page, 1, 5);
   await page.waitForTimeout(700);
   const s = await page.evaluate(() => (window as any).hydraGrid.patch.save());
   await page.reload();
@@ -135,4 +135,29 @@ test('the marks are painted over the text tint, not under it', async ({ page }) 
     expect(bg.filter(([c]) => String(c).includes('code-text')), kind).toEqual([]);
   }
   expect(await page.locator('.code-text .m-selected').count()).toBeGreaterThan(0);
+});
+
+test('modulation: select a modulator, see in the code what it moves; hold a crossing for depth', async ({ page }) => {
+  await key(page, 15, 7);
+  await key(page, 1, 0); await key(page, 4, 0);
+  await key(page, 0, 0);
+  expect(await page.locator('.m-target').allTextContents()).toEqual(['12', '60']);
+  expect(await page.locator('#note').textContent()).toContain('sine speed: 0.2 cycles/s   moves 2 numbers');
+  await key(page, 4, 0, 450); // look
+  expect(await page.locator('#note').textContent()).toContain('sine → shape #1 sides, depth: 18%');
+  await key(page, 12, 7);
+  expect(await page.locator('#note').textContent()).toContain('50%');
+  await page.locator('.cm-content').getByText('2.9', { exact: true }).click();
+  await expect(page.locator('.m-touched')).toHaveText('2.9');
+  expect(await page.locator('.m-target').count()).toBe(0);
+  // each modulator's name sits beside its row
+  for (let y = 0; y < 6; y++) {
+    const cell = (await page.locator(`.cell[data-x="15"][data-y="${y}"]`).boundingBox())!, row = (await page.locator('.row').nth(y).boundingBox())!;
+    expect(Math.abs(cell.y + cell.height / 2 - row.y - row.height / 2)).toBeLessThan(3);
+  }
+  await page.setViewportSize({ width: 1024, height: 700 });
+  const d = (await page.locator('#details').boundingBox())!;
+  expect(d.x + d.width).toBeLessThanOrEqual(1024);
+  await key(page, 15, 7);
+  expect(await page.locator('.row').count()).toBe(0);
 });

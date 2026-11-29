@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { START } from '../src/config';
+import { marksOf } from '../src/marks';
 import { Motion } from '../src/motion';
 import { keyOf, Patch } from '../src/patch';
 import { Surface } from '../src/surface';
@@ -70,31 +71,105 @@ describe('structure page', () => {
 });
 
 describe('modulation page', () => {
-  it('selects the function in the code and cycles a route', () => {
-    const r = rig();
-    r.tap(15, 7); r.tap(3, 0);
-    const n = r.patch.node!;
-    expect(n.name).toBe('shape');
-    expect(r.patch.touched).toBe(keyOf(n, n.params[0]));
-    expect(r.patch.routes.get(`0>${r.patch.touched}`)).toBe(1);
-    r.tap(3, 0); r.tap(3, 0); r.tap(3, 0);
+  const open = (code?: string) => { const r = rig(code); r.tap(15, 7); return r; };
+  const key = (r: ReturnType<typeof rig>, i: number) => r.patch.columns()[i].key;
+  it('tap connects and tap again disconnects; nothing in between', () => {
+    const r = open();
+    r.tap(4, 0);
+    const k = key(r, 3);
+    expect(r.patch.node!.name).toBe('shape');
+    expect(r.patch.depth(0, k)).toBe(0.18);
+    expect([r.patch.mod, r.patch.touched]).toEqual([0, k]);
+    r.tap(4, 0);
     expect(r.patch.routes.size).toBe(0);
   });
-  it('reaches every number, however many', () => {
-    const r = rig('osc()' + '.color(1,2,3,4)'.repeat(50) + '.out()'); // 200 numbers
-    r.tap(15, 7);
-    for (let i = 0; i < 10; i++) r.tap(4, 7);
-    r.tap(4, 7);
-    r.tap(7, 0);
-    const n = r.patch.node!;
-    expect(n).toBe(r.patch.tree.nodes.at(-1));
-    expect(r.patch.touched).toBe(keyOf(n, n.params[3]));
+  it('holding a crossing only selects it, connected or not', () => {
+    const r = open();
+    r.hold(4, 0); expect(r.patch.routes.size).toBe(0);
+    expect(r.patch.touched).toBe(key(r, 3));
+    r.tap(4, 0); r.hold(4, 0); expect(r.patch.routes.size).toBe(1);
   });
-  it('a held push lets go when the page changes', () => {
-    const r = rig();
-    r.tap(15, 7); r.down(0, 6); expect(r.motion.push.size).toBe(1);
-    r.tap(15, 7); r.up(0, 6);
+  it('the fader sets a held or selected connection’s depth; reconnecting remembers it', () => {
+    const r = open();
+    r.down(4, 0); r.step(0.05); r.tap(12, 7); r.up(4, 0); // quick, but it used the fader: not a tap
+    expect(r.patch.depth(0, key(r, 3))).toBe(0.5);
+    r.tap(7, 7); // still selected after letting go
+    expect(r.patch.depth(0, key(r, 3))).toBeCloseTo(0.125);
+    r.tap(4, 0); r.tap(4, 0);
+    expect(r.patch.depth(0, key(r, 3))).toBeCloseTo(0.125);
+  });
+  it('select a modulator: the fader is its speed, or with x13 its depth', () => {
+    const r = open();
+    r.tap(0, 2); expect([r.patch.mod, r.patch.touched]).toEqual([2, '']);
+    r.tap(12, 7); expect(r.patch.rates[2]).toBe(8);
+    r.tap(13, 7); r.tap(7, 7); expect(r.patch.amounts[2]).toBe(0.5);
+    expect(r.patch.rates[2]).toBe(8);
+    expect(r.patch.routes.size).toBe(0);
+  });
+  it('selecting a modulator marks every number it moves', () => {
+    const r = open();
+    r.tap(1, 0); r.tap(4, 0); r.tap(2, 1); r.tap(0, 0);
+    const m = marksOf(r.patch).filter((q) => q.kind === 'target').map((q) => r.patch.text.slice(q.from, q.to));
+    expect(m).toEqual(['12', '60']);
+  });
+  it('row 6: tap selects a number (the fader is its value), hold pushes it', () => {
+    const r = open();
+    r.tap(1, 6); expect([r.patch.mod, r.patch.touched]).toEqual([-1, key(r, 0)]);
     expect(r.motion.push.size).toBe(0);
+    r.tap(12, 7); expect(r.patch.moved.get(key(r, 0))).toBe(120);
+    expect(r.patch.routes.size).toBe(0);
+    r.down(2, 6); r.step(0.4); r.step(0.5); expect(r.motion.pos(key(r, 1))).toBeGreaterThan(0.9);
+    r.up(2, 6); expect(r.motion.push.size).toBe(0);
+  });
+  it('hold a modulator and tap another: it modulates that one', () => {
+    const r = open();
+    r.down(0, 5); r.tap(0, 0); expect(r.patch.depth(5, 'mod0:speed')).toBe(0.18);
+    r.tap(12, 7); expect(r.patch.depth(5, 'mod0:speed')).toBe(0.5); // selected
+    r.tap(0, 0); r.up(0, 5);
+    expect(r.patch.routes.size).toBe(0);
+    r.tap(13, 7); r.down(0, 5); r.tap(0, 0); r.up(0, 5);
+    expect(r.patch.depth(5, 'mod0:depth')).toBeGreaterThan(0);
+  });
+  it('x14 disconnects what’s selected; held, everything', () => {
+    const r = open();
+    for (const [x, y] of [[1, 0], [2, 0], [1, 1], [3, 2]]) r.tap(x, y);
+    r.tap(0, 0); r.tap(14, 7); expect(r.patch.routes.size).toBe(2);
+    r.tap(1, 6); r.tap(14, 7); expect(r.patch.routes.size).toBe(1);
+    r.hold(14, 7); expect(r.patch.routes.size).toBe(0);
+    r.patch.undo(); expect(r.patch.routes.size).toBe(1);
+  });
+  it('clicking a number in the code selects it and shows its bank', () => {
+    const r = open();
+    r.patch.selectAt(r.patch.text.indexOf('2.9') + 1);
+    r.step();
+    expect(r.patch.columns()[25].p.text).toBe('2.9');
+    expect(r.patch.touched).toBe(key(r, 25));
+    expect(r.surface.describe(11, 6)).toContain('2.9'); // column 25 = second bank, x11
+  });
+  it('reaches every number, however many', () => {
+    const r = open('osc()' + '.color(1,2,3,4)'.repeat(50) + '.out()');
+    for (let i = 0; i < 20; i++) r.tap(1, 7);
+    r.tap(5, 6); // 200 = 13 × 15 + 5
+    expect(r.patch.touched).toBe(key(r, 199));
+  });
+  it('changing page lets everything go: no push, no late connection', () => {
+    const r = open();
+    r.down(1, 6); r.step(0.4); r.step(); expect(r.motion.push.size).toBe(1);
+    r.down(3, 3); r.tap(15, 7); r.up(1, 6); r.up(3, 3);
+    expect(r.motion.push.size).toBe(0);
+    expect(r.patch.routes.size).toBe(0);
+  });
+  it('the selected modulator is always brighter than the others', () => {
+    const r = open();
+    r.tap(0, 3);
+    for (let i = 0; i < 200; i++) { const f = r.step(0.05); for (const m of [0, 1, 2, 4, 5]) expect(f[3][0]).toBeGreaterThan(f[m][0]); }
+  });
+  it('a connection whose brightness is its depth doesn’t flicker', () => {
+    const r = open();
+    r.tap(1, 0); r.tap(1, 6);
+    const seen = new Set<number>();
+    for (let i = 0; i < 100; i++) seen.add(r.step(0.05)[0][1]);
+    expect(seen.size).toBe(1);
   });
 });
 
@@ -107,14 +182,14 @@ describe('motion', () => {
   it('routed numbers move inside their range, the others don’t', () => {
     const r = rig();
     const cols = r.patch.columns();
-    for (let i = 0; i < 6; i++) r.patch.routes.set(`${i}>${cols[i].key}`, 3);
+    for (let i = 0; i < 6; i++) r.patch.route(i, cols[i].key, 0.5);
     const seen = cols.map(() => new Set<number>());
     for (let i = 0; i < 400; i++) { r.step(0.05); cols.forEach((c, k) => { const v = r.motion.value(c.key); expect(Number.isFinite(v)).toBe(true); seen[k].add(v); }); }
     cols.forEach((_, k) => (k < 6 ? expect(seen[k].size).toBeGreaterThan(5) : expect(seen[k].size).toBe(1)));
   });
   it('modulators feeding each other in a loop stay finite', () => {
     const r = rig();
-    for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { r.patch.routes.set(`${a}>mod${b}:speed`, 3); r.patch.routes.set(`${a}>mod${b}:depth`, 3); }
+    for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { r.patch.routes.set(`${a}>mod${b}:speed`, 0.5); r.patch.routes.set(`${a}>mod${b}:depth`, 0.5); }
     for (let i = 0; i < 5000; i++) { r.step(); for (const s of r.motion.signal) expect(Math.abs(s)).toBeLessThanOrEqual(2); }
     for (const p of r.motion.phase) expect(Number.isFinite(p)).toBe(true);
   });

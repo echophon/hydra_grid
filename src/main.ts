@@ -8,6 +8,7 @@ import { createHydra } from './hydra';
 import { marksOf } from './marks';
 import { Motion } from './motion';
 import { Patch } from './patch';
+import { createScope } from './scope';
 import { Surface } from './surface';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -61,7 +62,7 @@ function onKey(x: number, y: number, down: boolean) {
   if (down && editor.text !== patch.text && !commit()) return; // unrun typing must parse before the grid edits it
   surface.key(x, y, down, performance.now());
   if (down && patch.text !== editor.text) sync(); // only after commit(): a key-up must not undo unrun typing
-  if (down) note(patch.message || surface.describe(x, y));
+  if (patch.message) note(patch.message); else if (down) note(surface.describe(x, y));
 }
 const vgrid = $('grid');
 const virtual = createVirtualGrid(vgrid, onKey);
@@ -74,7 +75,7 @@ let over: [number, number] | null = null;
 vgrid.addEventListener('pointerdown', (e) => { over = cellAt(e.target); });
 vgrid.addEventListener('pointermove', (e) => {
   const to = over && e.buttons ? cellAt(document.elementFromPoint(e.clientX, e.clientY)) : null;
-  if (!over || !to || (to[0] === over[0] && to[1] === over[1]) || to[1] !== over[1] || !surface.current.slides?.(...over)) return;
+  if (!over || !to || (to[0] === over[0] && to[1] === over[1]) || to[1] !== over[1] || !surface.current.slides?.(...over) || !surface.current.slides(...to)) return;
   onKey(...over, false);
   over = to;
   onKey(...over, true);
@@ -136,6 +137,7 @@ new ResizeObserver(() => { clearTimeout(resizing); resizing = window.setTimeout(
 
 // ---- frame
 let saved = '';
+const scope = createScope($('rows'));
 let saveAt = 0;
 let known = 0;
 let last = performance.now();
@@ -151,6 +153,7 @@ function frame(now: number) {
   const levels = surface.frame(now);
   if (patch.message !== before) note(patch.message);
   virtual.render(levels);
+  scope(surface.current.rows?.());
   device?.sendFrame(levels);
   if ($('page').textContent !== surface.current.name) { $('page').textContent = surface.current.name; $('hint').textContent = surface.current.hint; }
   mark();

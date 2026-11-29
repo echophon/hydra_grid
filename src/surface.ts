@@ -16,7 +16,7 @@ export class Surface {
     const id = `${x},${y}`;
     if (down === this.held.has(id)) return; // repeats, and key-ups of keys we already let go
     if (down) this.held.add(id); else this.held.delete(id);
-    if (down) this.patch.message = '';
+    this.patch.message = '';
     if (x === 15 && y === 7) { if (down) this.go(1 - this.page); return; }
     this.current.key(x, y, down, now);
   }

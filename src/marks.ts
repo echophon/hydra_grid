@@ -2,7 +2,7 @@
 import { keyOf, type Patch } from './patch';
 import { fmt } from './tree';
 
-export interface Mark { kind: 'selected' | 'touched' | 'modulated' | 'bypassed' | 'value'; from: number; to: number; text?: string }
+export interface Mark { kind: 'selected' | 'touched' | 'modulated' | 'target' | 'bypassed' | 'value'; from: number; to: number; text?: string }
 
 export function marksOf(patch: Patch): Mark[] {
   const out: Mark[] = [];
@@ -14,6 +14,9 @@ export function marksOf(patch: Patch): Mark[] {
       const key = keyOf(n, p);
       if (p.written && patch.touched === key) out.push({ kind: 'touched', from: p.start, to: p.end });
       if (p.written && patch.routed(key)) out.push({ kind: 'modulated', from: p.start, to: p.end });
+      const target = patch.mod >= 0 && patch.depth(patch.mod, key) > 0; // what the selected modulator moves
+      if (p.written && target && patch.touched !== key) out.push({ kind: 'target', from: p.start, to: p.end });
+      if (!p.written && patch.routed(key)) out.push({ kind: 'value', from: p.end, to: p.end, text: ` ${p.name}∿` });
       const v = patch.moved.get(key); // a value the text doesn't show yet
       if (v !== undefined && (!p.written || fmt(v) !== fmt(p.value)))
         out.push({ kind: 'value', from: p.end, to: p.end, text: p.written ? `→${fmt(v)}` : ` ${p.name}→${fmt(v)}` });

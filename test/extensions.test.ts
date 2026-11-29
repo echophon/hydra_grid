@@ -30,7 +30,7 @@ describe('code that uses an extension', () => {
   it('a saved session keeps its routes and values through the time before it loads', () => {
     defs.add({ name: 'lateOne', type: 'coord', inputs: [{ name: 'pos', type: 'float', default: 0 }] });
     const q = new Patch('src(o0).lateOne(0.1).blend(o0,.3).out()');
-    const saved = (() => { const n = at(q, 'lateOne'), b = at(q, 'blend'); q.set(n, n.params[0], 0.7); q.routes.set(`1>${keyOf(n, n.params[0])}`, 2); q.routes.set(`2>${keyOf(b, b.params[0])}`, 3); return q.save(); })();
+    const saved = (() => { const n = at(q, 'lateOne'), b = at(q, 'blend'); q.set(n, n.params[0], 0.7); q.routes.set(`1>${keyOf(n, n.params[0])}`, 0.2); q.routes.set(`2>${keyOf(b, b.params[0])}`, 0.3); return q.save(); })();
     const p = new Patch(saved.replaceAll('lateOne', 'laterX')); // not known yet
     const again = new Patch(p.save()); // autosaved and reloaded meanwhile
     again.insert('.rotate(0.2)'); // and even edited
@@ -38,8 +38,8 @@ describe('code that uses an extension', () => {
     again.refresh();
     const n = at(again, 'laterX'), b = at(again, 'blend');
     expect(again.base(n, n.params[0])).toBe(0.7);
-    expect(again.routes.get(`1>${keyOf(n, n.params[0])}`)).toBe(2);
-    expect(again.routes.get(`2>${keyOf(b, b.params[0])}`)).toBe(3);
+    expect(again.routes.get(`1>${keyOf(n, n.params[0])}`)).toBe(0.2);
+    expect(again.routes.get(`2>${keyOf(b, b.params[0])}`)).toBe(0.3);
     again.undo();
     expect(again.routes.size).toBe(2);
   });

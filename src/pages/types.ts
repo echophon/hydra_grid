@@ -7,6 +7,10 @@ export interface Page {
   key(x: number, y: number, down: boolean, now: number): void;
   tick?(now: number): void;
   draw(put: Put): void;
+  /** what's selected, in words */
+  status?(): string;
+  /** names beside the on-screen grid's rows */
+  rows?(): { name: string; signal: number; rate: number; moves: number; selected: boolean }[];
   describe(x: number, y: number): string;
   /** may a mouse slide from key to key here? */
   slides?(x: number, y: number): boolean;
