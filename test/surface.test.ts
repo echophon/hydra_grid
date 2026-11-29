@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { START } from '../src/config';
+import { Motion } from '../src/motion';
+import { keyOf, Patch } from '../src/patch';
+import { Surface } from '../src/surface';
+
+function rig(code = START) {
+  const patch = new Patch(code), motion = new Motion(patch), surface = new Surface(patch, motion);
+  let now = 0, time = 0;
+  const step = (s = 0.016) => { now += s * 1000; motion.tick(s, time); time += s; return surface.frame(now); };
+  const down = (x: number, y: number) => surface.key(x, y, true, now);
+  const up = (x: number, y: number) => surface.key(x, y, false, now);
+  const tap = (x: number, y: number) => { down(x, y); up(x, y); step(); };
+  const hold = (x: number, y: number) => { down(x, y); step(0.2); step(0.2); up(x, y); step(); };
+  return { patch, motion, surface, step, down, up, tap, hold, clock: (t: number) => { time = t; } };
+}
+const name = (r: ReturnType<typeof rig>) => r.patch.node!.name;
+
+describe('structure page', () => {
+  it('tap selects, hold goes inside, row 1 comes back out', () => {
+    const r = rig();
+    r.tap(2, 0); expect(name(r)).toBe('add');
+    r.hold(2, 0); expect(name(r)).toBe('src');
+    r.hold(3, 0); expect(name(r)).toBe('shape');
+    r.tap(1, 1); expect(name(r)).toBe('mask');
+    r.tap(0, 1); expect(name(r)).toBe('add');
+  });
+  it('a short press doesn’t go inside, even if the key is pressed again', () => {
+    const r = rig();
+    r.down(2, 0); r.step(0.2); r.up(2, 0); r.step(0.2); r.step(0.2);
+    expect(name(r)).toBe('add');
+  });
+  it('faders set values; two keys = halfway', () => {
+    const r = rig('osc(12).rotate(0).out()');
+    r.tap(1, 0); r.tap(15, 2);
+    const n = r.patch.node!;
+    expect(r.patch.base(n, n.params[0])).toBeCloseTo(Math.PI, 1);
+    r.down(0, 2); r.down(15, 2); r.up(0, 2); r.up(15, 2);
+    expect(r.patch.base(n, n.params[0])).toBeCloseTo(0, 5);
+  });
+  it('"more" reaches a fifth parameter, and resets on another function', () => {
+    const r = rig('osc().scale(1).out()');
+    r.tap(1, 0); r.tap(6, 6);
+    expect(r.surface.describe(0, 2)).toContain('offsetY');
+    r.tap(0, 0);
+    expect(r.surface.describe(0, 2)).toContain('frequency');
+  });
+  it('long chains scroll so every function is reachable', () => {
+    const r = rig('osc()' + '.rotate(0.1)'.repeat(40) + '.hue(0.5).out()');
+    for (let i = 0; i < 10; i++) r.tap(15, 0);
+    expect(name(r)).toBe('hue');
+    for (let i = 0; i < 10; i++) r.tap(0, 0);
+    expect(name(r)).toBe('osc');
+  });
+  it('several chains: row 1 picks one', () => {
+    const r = rig('osc().out(o0)\nvoronoi().out(o1)');
+    r.tap(9, 1); expect(name(r)).toBe('voronoi');
+  });
+  it('every key on both pages is safe, with any code', () => {
+    for (const code of [START, '', 'solid().out()', 'prev().sum(1).out()', 'src(o0).layer(osc()).out()']) {
+      const r = rig(code);
+      for (let page = 0; page < 2; page++) {
+        for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) if (!(x === 15 && y === 7)) { r.tap(x, y); r.surface.describe(x, y); }
+        r.tap(15, 7);
+      }
+      for (const row of r.step()) for (const l of row) expect(l).toBeGreaterThanOrEqual(0);
+      new Patch(r.patch.running());
+    }
+  });
+});
+
+describe('modulation page', () => {
+  it('selects the function in the code and cycles a route', () => {
+    const r = rig();
+    r.tap(15, 7); r.tap(3, 0);
+    const n = r.patch.node!;
+    expect(n.name).toBe('shape');
+    expect(r.patch.touched).toBe(keyOf(n, n.params[0]));
+    expect(r.patch.routes.get(`0>${r.patch.touched}`)).toBe(1);
+    r.tap(3, 0); r.tap(3, 0); r.tap(3, 0);
+    expect(r.patch.routes.size).toBe(0);
+  });
+  it('reaches every number, however many', () => {
+    const r = rig('osc()' + '.color(1,2,3,4)'.repeat(50) + '.out()'); // 200 numbers
+    r.tap(15, 7);
+    for (let i = 0; i < 10; i++) r.tap(4, 7);
+    r.tap(4, 7);
+    r.tap(7, 0);
+    const n = r.patch.node!;
+    expect(n).toBe(r.patch.tree.nodes.at(-1));
+    expect(r.patch.touched).toBe(keyOf(n, n.params[3]));
+  });
+  it('a held push lets go when the page changes', () => {
+    const r = rig();
+    r.tap(15, 7); r.down(0, 6); expect(r.motion.push.size).toBe(1);
+    r.tap(15, 7); r.up(0, 6);
+    expect(r.motion.push.size).toBe(0);
+  });
+});
+
+describe('motion', () => {
+  it('at rest, every value is exactly what the code says', () => {
+    const r = rig();
+    for (let i = 0; i < 20; i++) r.step();
+    for (const { key, p } of r.patch.columns()) expect(r.motion.value(key)).toBe(p.value);
+  });
+  it('routed numbers move inside their range, the others don’t', () => {
+    const r = rig();
+    const cols = r.patch.columns();
+    for (let i = 0; i < 6; i++) r.patch.routes.set(`${i}>${cols[i].key}`, 3);
+    const seen = cols.map(() => new Set<number>());
+    for (let i = 0; i < 400; i++) { r.step(0.05); cols.forEach((c, k) => { const v = r.motion.value(c.key); expect(Number.isFinite(v)).toBe(true); seen[k].add(v); }); }
+    cols.forEach((_, k) => (k < 6 ? expect(seen[k].size).toBeGreaterThan(5) : expect(seen[k].size).toBe(1)));
+  });
+  it('modulators feeding each other in a loop stay finite', () => {
+    const r = rig();
+    for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { r.patch.routes.set(`${a}>mod${b}:speed`, 3); r.patch.routes.set(`${a}>mod${b}:depth`, 3); }
+    for (let i = 0; i < 5000; i++) { r.step(); for (const s of r.motion.signal) expect(Math.abs(s)).toBeLessThanOrEqual(2); }
+    for (const p of r.motion.phase) expect(Number.isFinite(p)).toBe(true);
+  });
+  it('late in a session, changing a speed doesn’t jump', () => {
+    const r = rig('osc(12,0.1).scrollX(0,0.1).out()');
+    const t0 = 3000;
+    r.clock(t0);
+    r.step(0.016);
+    const osc = r.patch.tree.nodes[0], sx = r.patch.tree.nodes[1];
+    const far = (t: number) => [r.motion.live(keyOf(osc, osc.params[1]), t) * r.motion.value(keyOf(osc, osc.params[0])) * t, r.motion.live(keyOf(sx, sx.params[1]), t) * t];
+    let t = t0 + 0.016;
+    let was = far(t);
+    expect(was[1]).toBeCloseTo(0.1 * t, 2);
+    r.patch.set(osc, osc.params[0], 100); r.patch.set(osc, osc.params[1], 1); r.patch.set(sx, sx.params[1], 1);
+    for (let i = 0; i < 100; i++) {
+      r.step(0.016); t += 0.016;
+      const is = far(t);
+      expect(Math.abs(is[0] - was[0])).toBeLessThan(2); // radians per frame: 100 × 1 × 0.016 = 1.6 at most
+      expect(Math.abs(is[1] - was[1])).toBeLessThan(0.02);
+      was = is;
+    }
+  });
+});

@@ -1,0 +1,167 @@
+import './style.css';
+import { START } from './config';
+import { defs } from './defs';
+import { createEditor } from './editor';
+import { connectSerialGrid, type SerialGrid } from './grid/serial';
+import { createVirtualGrid } from './grid/virtual';
+import { createHydra } from './hydra';
+import { marksOf } from './marks';
+import { Motion } from './motion';
+import { Patch } from './patch';
+import { Surface } from './surface';
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const KEY = 'hydra_grid:patch';
+
+const patch = new Patch();
+try { const saved = localStorage.getItem(KEY); if (saved) patch.load(saved); } catch { /* no storage, or unreadable: the start patch */ }
+const motion = new Motion(patch);
+const surface = new Surface(patch, motion);
+const canvas = $<HTMLCanvasElement>('out');
+const hydra = createHydra(canvas);
+
+const note = (m: string) => { $('note').textContent = m; };
+const error = (m: string) => { $('error').textContent = m; };
+
+// ---- code
+const editor = createEditor($('code'), {
+  run: () => { if (commit()) { ran = ''; } }, // run again even if nothing changed
+  capture,
+  cursor: (pos) => { if (editor.text === patch.text) patch.selectAt(pos); },
+  change: () => $('code').classList.toggle('dirty', editor.text !== patch.text),
+});
+/** take in what was typed. False (and nothing lost) if it doesn't parse. */
+function commit(): boolean {
+  try { patch.type(editor.text); error(''); sync(); return true; }
+  catch (e: any) { error(`${e.message}. Fix the code and the grid will work again`); return false; }
+}
+/** show the patch's text in the editor */
+function sync() { editor.set(patch.text); $('code').classList.remove('dirty'); mark(); }
+function mark() {
+  const clean = editor.text === patch.text; // while you type, positions don't match: no marks
+  editor.marks(clean ? marksOf(patch) : [], clean ? patch.node?.at : undefined);
+}
+function capture() { if (commit()) { patch.capture(); sync(); note(patch.message); } }
+function open(text: string) {
+  try { patch.load(text); } catch (e: any) { error(`can’t open: ${e.message}`); return; }
+  surface.release(); motion.reset(); hydra.hush(); ran = ''; error(''); sync();
+}
+
+let ran = '';
+function run() {
+  const code = patch.running();
+  if (code === ran) return;
+  ran = code;
+  if (/\bloadScript\b/.test(code) && hydra.synth.time < 1) note('loading extensions…');
+  Promise.resolve().then(() => hydra.run(code, (k, t) => motion.live(k, t))).then((latest) => { if (latest) { error(''); if ($('note').textContent === 'loading extensions…') note(''); } }, (e) => error(String(e)));
+}
+
+// ---- keys
+function onKey(x: number, y: number, down: boolean) {
+  if (down && editor.text !== patch.text && !commit()) return; // unrun typing must parse before the grid edits it
+  surface.key(x, y, down, performance.now());
+  if (down && patch.text !== editor.text) sync(); // only after commit(): a key-up must not undo unrun typing
+  if (down) note(patch.message || surface.describe(x, y));
+}
+const vgrid = $('grid');
+const virtual = createVirtualGrid(vgrid, onKey);
+const cellAt = (t: EventTarget | Element | null): [number, number] | null => {
+  const d = (t as HTMLElement | null)?.dataset;
+  return d?.x !== undefined ? [+d.x, +d.y!] : null;
+};
+// the mouse slides along faders the way fingers do
+let over: [number, number] | null = null;
+vgrid.addEventListener('pointerdown', (e) => { over = cellAt(e.target); });
+vgrid.addEventListener('pointermove', (e) => {
+  const to = over && e.buttons ? cellAt(document.elementFromPoint(e.clientX, e.clientY)) : null;
+  if (!over || !to || (to[0] === over[0] && to[1] === over[1]) || to[1] !== over[1] || !surface.current.slides?.(...over)) return;
+  onKey(...over, false);
+  over = to;
+  onKey(...over, true);
+});
+const lift = () => { if (over) onKey(...over, false); over = null; };
+addEventListener('pointerup', lift);
+addEventListener('pointercancel', lift);
+vgrid.addEventListener('pointerover', (e) => { const c = cellAt(e.target); if (c && !e.buttons) note(surface.describe(...c)); });
+
+let device: SerialGrid | null = null;
+const connected = () => { $('connect').textContent = device ? 'Disconnect grid' : 'Connect grid'; };
+$('connect').onclick = async () => {
+  if (device) { const d = device; device = null; connected(); await d.close(); return; }
+  try {
+    device = await connectSerialGrid({ onKey, onDisconnect: () => { device = null; surface.release(); connected(); } });
+    connected();
+  } catch (e: any) { if (e.name !== 'NotFoundError') error(`${e.message} (is serialosc holding the port?)`); }
+};
+
+// ---- buttons, files
+$('capture').onclick = capture;
+$('copy').onclick = async () => { if (commit()) { await navigator.clipboard.writeText(patch.seen()); note('copied as plain Hydra code, without modulation'); } };
+$('save').onclick = () => {
+  if (!commit()) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([patch.save()], { type: 'text/javascript' }));
+  a.download = 'patch.js';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('open').onclick = () => $('file').click();
+$<HTMLInputElement>('file').onchange = async (e) => { const i = e.target as HTMLInputElement; if (i.files?.[0]) open(await i.files[0].text()); i.value = ''; };
+$('code').addEventListener('drop', async (e) => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); e.stopPropagation(); open(await f.text()); } }, true);
+$('new').onclick = () => { if (confirm('Replace the current patch with the starting one? Save it first if you want to keep it.')) open(START); };
+const hide = () => document.body.classList.toggle('bare');
+$('hide').onclick = hide;
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') hide();
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); reference(!!$('reference').hidden); }
+}, true);
+
+// ---- the on-screen grid and its key list: a reference you can fold away
+const REF = 'hydra_grid:reference';
+function reference(show: boolean) {
+  if (!show) lift(); // a cell held with the mouse would never get its key-up
+  $('reference').hidden = !show;
+  $('toggle').setAttribute('aria-expanded', String(show));
+  try { localStorage.setItem(REF, show ? 'shown' : 'hidden'); } catch { /* private window */ }
+}
+let showRef = true;
+try { showRef = localStorage.getItem(REF) !== 'hidden'; } catch { /* shown */ }
+reference(showRef);
+$('toggle').onclick = () => reference(!!$('reference').hidden);
+
+// ---- picture size = canvas size on the page
+let resizing = 0;
+const fit = () => hydra.resize(Math.round(canvas.clientWidth), Math.round(canvas.clientHeight));
+new ResizeObserver(() => { clearTimeout(resizing); resizing = window.setTimeout(fit, 100); }).observe(canvas);
+
+// ---- frame
+let saved = '';
+let saveAt = 0;
+let known = 0;
+let last = performance.now();
+function frame(now: number) {
+  requestAnimationFrame(frame); // first, so an error in one frame can't stop the show
+  const dt = Math.min(100, Math.max(0, now - last));
+  last = now;
+  if (defs.version !== known) { known = defs.version; patch.refresh(); } // an extension added functions
+  motion.tick(dt / 1000, hydra.synth.time, hydra.synth.speed);
+  run();
+  hydra.tick(dt);
+  const before = patch.message;
+  const levels = surface.frame(now);
+  if (patch.message !== before) note(patch.message);
+  virtual.render(levels);
+  device?.sendFrame(levels);
+  if ($('page').textContent !== surface.current.name) { $('page').textContent = surface.current.name; $('hint').textContent = surface.current.hint; }
+  mark();
+  if (now > saveAt) {
+    saveAt = now + 500;
+    const s = patch.save();
+    if (s !== saved) { saved = s; try { localStorage.setItem(KEY, s); } catch { /* private window */ } }
+  }
+}
+sync();
+fit();
+requestAnimationFrame(frame);
+
+(window as any).hydraGrid = { patch, motion, surface, hydra, editor }; // for the console and tests
