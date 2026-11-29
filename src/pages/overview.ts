@@ -86,7 +86,10 @@ export function overview(patch: Patch, motion: Motion): Page {
         if (y === NUMBERS) { heldNumbers.delete(x); motion.push.delete(String(x)); }
         if (y === BOTTOM) {
           fingers = fingers.filter((f) => f !== x);
-          if (x === 14 && clearAt !== null) { clearAt = null; patch.disconnect(patch.mod, patch.touched); say(); }
+          if (x === 14 && clearAt !== null) {
+            if (now - clearAt >= HOLD_MS) this.tick!(now); // held, but no frame was drawn since
+            else { clearAt = null; patch.disconnect(patch.mod, patch.touched); say(); }
+          }
         }
         return;
       }

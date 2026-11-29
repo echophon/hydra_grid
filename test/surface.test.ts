@@ -13,7 +13,9 @@ function rig(code = START) {
   const up = (x: number, y: number) => surface.key(x, y, false, now);
   const tap = (x: number, y: number) => { down(x, y); up(x, y); step(); };
   const hold = (x: number, y: number) => { down(x, y); step(0.2); step(0.2); up(x, y); step(); };
-  return { patch, motion, surface, step, down, up, tap, hold, clock: (t: number) => { time = t; } };
+  /** held long enough, but no frame was drawn meanwhile */
+  const slow = (x: number, y: number) => { down(x, y); now += 400; up(x, y); step(); };
+  return { slow, patch, motion, surface, step, down, up, tap, hold, clock: (t: number) => { time = t; } };
 }
 const name = (r: ReturnType<typeof rig>) => r.patch.node!.name;
 
@@ -278,6 +280,17 @@ describe('modulation page: structure, seen through a modulator', () => {
     r.tap(15, 7); r.tap(1, 6); r.tap(1, 0); expect(blue()).toBe(3);
     r.tap(4, 7); expect(blue()).toBe(0);
     r.tap(0, 7); r.tap(15, 7); expect(blue()).toBe(0);
+  });
+});
+
+describe('on slow frames', () => {
+  it('a hold still counts', () => {
+    const r = rig();
+    r.slow(2, 0); expect(r.patch.node!.name).toBe('src');
+    r.tap(15, 7); r.slow(0, 7); expect(r.surface.current.rows!()[2].name).toBe('speed');
+    r.tap(14, 7); for (const x of [1, 2, 3]) r.tap(x, 0);
+    r.slow(4, 1); expect(r.patch.routes.size).toBe(3);
+    r.slow(14, 7); expect(r.patch.routes.size).toBe(0);
   });
 });
 

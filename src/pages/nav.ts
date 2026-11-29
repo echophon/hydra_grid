@@ -18,6 +18,14 @@ export function createNav(patch: Patch) {
   const root = (x: number) => (x >= 8 && x < 15 && patch.tree.roots.length > 1 ? patch.tree.roots[x - 8] : undefined);
   const skip = () => (moreOf === patch.sel ? more : 0);
 
+  /** go inside if it's been held long enough. Checked each frame and on release: a slow frame mustn't lose it. */
+  const tick = (now: number) => {
+    if (!hold || now - hold.at < HOLD_MS) return;
+    const n = patch.byId(hold.id);
+    hold = null;
+    if (n?.child) { patch.select(n.child.nodes[0]); patch.message = `inside ${n.name}`; }
+  };
+
   return {
     at,
     skip,
@@ -26,18 +34,13 @@ export function createNav(patch: Patch) {
     moreLevel: () => ((patch.node?.params.length ?? 0) > ROWS ? (skip() ? 12 : 5) : 0),
     release() { hold = null; },
     key(x: number, y: number, down: boolean, now: number) {
-      if (!down) { if (y === 0 && hold?.x === x) hold = null; return; }
+      if (!down) { if (y === 0 && hold?.x === x) { tick(now); hold = null; } return; }
       if (y === 0) {
         const hit = at(x);
         if (hit) { patch.select(hit); hold = { x, id: hit.id, at: now }; }
       } else patch.select(patch.path[x] ?? root(x)?.nodes[0]);
     },
-    tick(now: number) {
-      if (!hold || now - hold.at < HOLD_MS) return;
-      const n = patch.byId(hold.id);
-      hold = null;
-      if (n?.child) { patch.select(n.child.nodes[0]); patch.message = `inside ${n.name}`; }
-    },
+    tick,
     /** level: how bright a function that isn't selected is */
     draw(put: Put, level: (n: Node) => number) {
       const c = patch.chain;
