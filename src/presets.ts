@@ -31,12 +31,14 @@ export class Presets {
     this.point(i);
     return before === null ? `saved as preset ${i + 1}` : `saved over preset ${i + 1} (undo brings the old one back)`;
   }
-  load(i: number): string {
+  /** done: called once it plays, and not if it can't */
+  load(i: number, done: () => void = () => {}): string {
     const text = this.get(i), now = this.now, patch = this.patch.state(), differs = this.changed || this.get(now) !== text;
     if (text === null) return `preset ${i + 1} is empty: hold to save here`;
     try { this.patch.play(text); } catch (e: any) { return `can’t load preset ${i + 1}: ${e.message}`; }
     if (differs) this.remember({ patch, now });
     this.point(i);
+    done();
     return `preset ${i + 1}`;
   }
   clear(i: number): string {

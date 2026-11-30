@@ -34,9 +34,16 @@ describe('presets page', () => {
     r.slow(0, 0); expect(r.patch.text).toBe('noise(3).out()'); expect(r.presets.get(0)).toBe('noise(3).out()');
     r.tap(1, 0); expect(r.presets.get(1)).toBe(null); expect(r.patch.message).toContain('hold to save');
   });
+  it('loading goes to the structure page, from either page; saving, an empty place or a broken preset doesn’t', () => {
+    const r = rig(); r.hold(0, 0); expect(r.surface.page).toBe(3);
+    r.tap(5, 5); expect(r.surface.page).toBe(3);
+    r.presets.adopt(1, 'osc('); r.tap(1, 0); expect(r.surface.page).toBe(3); expect(r.patch.message).toContain('can’t load');
+    r.tap(0, 0); expect(r.surface.page).toBe(0); expect(r.patch.message).toBe('preset 1');
+    r.tap(15, 7); r.tap(15, 6); r.tap(0, 0); expect(r.surface.page).toBe(0);
+  });
   it('undo brings back unsaved work after a load, and a preset saved over', () => {
     const r = rig(); r.hold(0, 0);
-    r.patch.load('noise(3).out()'); r.tap(0, 0); r.tap(0, 7);
+    r.patch.load('noise(3).out()'); r.tap(0, 0); r.tap(15, 6); r.tap(0, 7);
     expect(r.patch.text).toBe('noise(3).out()');
     r.hold(0, 0); r.tap(0, 7); expect(r.presets.get(0)).toBe('osc(12).out()');
     r.tap(0, 7); expect(r.presets.get(0)).toBe(null); // the first save

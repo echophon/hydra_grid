@@ -1,10 +1,10 @@
-// The presets page: tap = load, hold = save.
+// The presets page: tap = load (and on to the structure page), hold = save.
 import { HOLD_MS } from '../config';
 import type { Patch } from '../patch';
 import type { Presets } from '../presets';
 import { W, type Page } from './types';
 
-export function presetsPage(patch: Patch, presets: Presets): Page {
+export function presetsPage(patch: Patch, presets: Presets, loaded: () => void): Page {
   let press: { slot: number; at: number } | null = null;
   let clearing = false;
   let clock = 0;
@@ -19,7 +19,7 @@ export function presetsPage(patch: Patch, presets: Presets): Page {
   };
   return {
     name: 'presets',
-    hint: 'rows 0–6 tap = load, hold = save here\nrow 7    x0 undo the last load, save or clear\n         hold x1 + tap a preset: clear it\n         x15 back',
+    hint: 'rows 0–6 tap = load and play it, hold = save here\nrow 7    x0 undo the last load, save or clear\n         hold x1 + tap a preset: clear it\n         x15 back',
     enter() { checked = -Infinity; },
     release() { press = null; clearing = false; },
     key(x, y, down, now) {
@@ -36,7 +36,7 @@ export function presetsPage(patch: Patch, presets: Presets): Page {
       }
       if (press?.slot !== s) return;
       tick(now);
-      if (press) { press = null; say(presets.load(s)); }
+      if (press) { press = null; say(presets.load(s, loaded)); }
     },
     tick,
     draw(put) {

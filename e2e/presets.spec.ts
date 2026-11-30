@@ -26,13 +26,14 @@ test('hold saves, tap loads without a black frame, undo, and all of it after a r
   await type(page, 'solid(0,1,0).out()'); await key(page, 1, 0, 450);
   await watch(page);
   await key(page, 0, 0); expect(await shown(page)).toContain('solid(1,0,0)');
+  await expect(page.locator('#page')).toHaveText('structure'); await key(page, 15, 6);
   await key(page, 1, 0); expect(await shown(page)).toContain('solid(0,1,0)');
   expect(await page.evaluate(() => (window as any).hydraGrid.hydra.synth.speed)).toBe(1); // not left over from preset 1
   await page.waitForTimeout(200);
   const px = await page.evaluate(() => (window as any).pixels as number[][]);
   const colour = (p: number[]) => (p[0] > 250 && p[1] < 5 ? 'red' : p[1] > 250 && p[0] < 5 ? 'green' : `odd ${p}`);
   expect(new Set(px.map(colour))).toEqual(new Set(['red', 'green']));
-  await key(page, 0, 7); expect(await shown(page)).toContain('solid(1,0,0)');
+  await key(page, 15, 6); await key(page, 0, 7); expect(await shown(page)).toContain('solid(1,0,0)');
   await page.waitForTimeout(700); await page.reload(); await page.waitForTimeout(400);
   await key(page, 15, 6); await key(page, 1, 0); expect(await shown(page)).toBe('solid(0,1,0).out()');
   await expect(page.locator('#error')).toHaveText('');

@@ -16,7 +16,7 @@ export class Surface {
   private held = new Set<string>();
   constructor(private patch: Patch, motion: Motion, presets = new Presets({ text: () => patch.baked(), state: () => patch.save(), play: (t) => { patch.load(t); motion.reset(); } })) {
     const nav = createNav(patch); // shared: both pages are always at the same place in the code
-    this.pages = [structure(patch, motion, nav), modulation(patch, motion, nav), overview(patch, motion), presetsPage(patch, presets)];
+    this.pages = [structure(patch, motion, nav), modulation(patch, motion, nav), overview(patch, motion), presetsPage(patch, presets, () => this.go(0))];
   }
   get current() { return this.pages[this.page]; }
 

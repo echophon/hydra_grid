@@ -98,7 +98,7 @@ flips between what a parameter *is* and how it *moves*.
 
 **Row 6, x15** on the structure and modulation pages. x15 goes back to where you were.
 
-- **rows 0–6** 112 presets. **Tap = load, hold = save.** The bright one is playing; it pulses once you've changed it.
+- **rows 0–6** 112 presets. **Tap = load**, which takes you to the structure page; **hold = save**, which doesn't. The bright one is playing; it pulses once you've changed it.
 - **row 7** x0 undoes the last load, save or clear, so loading never loses unsaved work; hold x1 and tap a preset to clear it.
 
 A preset is the whole patch as captured code, so each one is a sketch that plays in any Hydra.
