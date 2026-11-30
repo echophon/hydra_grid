@@ -21,18 +21,48 @@ Press **Connect grid** (stop serialosc first), or click the grid on screen.
 | orange number | the number you touched last |
 | `→2.5` | a value set on the grid, not in the code until **Capture** (Ctrl+Shift+Enter) |
 | blue wavy underline | a modulated number |
-| blue background | moved by the selected modulator |
+| `∿` | modulation that isn't in the code until **Capture** |
+| blue background | the selected modulator: its line, and what it moves |
 | struck through | bypassed |
 
 **Ctrl/Cmd+Enter** runs what you typed. The grid won't touch code that doesn't parse.
-**Copy** gives plain Hydra code as you see it, without modulation. **Save** keeps everything: the grid's state goes in a
-comment at the end, so the file still runs in Hydra. The current patch is also kept in the browser.
+**Capture** (Ctrl+Shift+Enter) writes everything into the code: values, modulation, modulators, mutes and bypasses.
+Captured code **plays in any Hydra**, without the grid. **Copy**, **Save** and presets give you captured code too, and
+leave the code you're playing as it is. The current patch is also kept in the browser, captured or not.
+
+## Modulation in code
+
+```js
+let sine = lfo('sine', 0.2)                      // shape, speed (cycles/s, 0.2), depth (0–1, 1)
+let swell = lfo(p => Math.sin(p) ** 3, 0.1)      // your own shape: p counts cycles; give a number from -1 to 1
+let wander = lfo('wander', mod(0.2, sine(0.3)))  // its speed is moved by sine
+
+osc(mod(12, sine(0.18), swell(-0.1), [0.5, 120, 'log']), mod(0.1, [-1, 1, 'sync']))
+  .rotate(mute(0.2, wander(0.3), [-3.1416, 3.1416]))   // modulation muted
+  /*off .scale(1.5)*/                                  // bypassed
+  .hue(swell(0.1))                                     // a signal as it is
+  .color(() => 1 + sine(0.3))                          // or in your own arithmetic
+  .out()
+```
+
+- The range `[min, max, kind]` is what depth is a fraction of. You needn't write it: Capture does. Change it and the
+  fader's range changes. Kinds: `'log'`; `'speed'` for numbers Hydra multiplies by time, so the picture doesn't jump;
+  `'sync'`, an osc's speed when its frequency moves.
+- Capture adds the definitions of `lfo`, `mod` and `mute` at the end (folded to one line in the editor; click to look),
+  and removes them when nothing uses them. Capture rewrites them, so changes to them don't last. `() => sine(0.2)`
+  means `sine` is defined further down.
+- In a bypassed call, other comments are written `(* like this *)`, because comments can't nest.
+- Depth is a fraction of the parameter's range: 0.5 reaches the whole range. The grid sets 0–0.5; code may go further.
+- The six built-in modulators need no line. A line with the same name changes one; another name adds one, next in row 7
+  (up to 8 more). Clicking a modulator's line chooses it.
+- Typed code wins over the grid for what you retyped, and only that. `mod` and `lfo` with anything but plain numbers
+  still run, but are your own code: the grid leaves them alone. Speed and depth can be expressions or `() => …`.
 
 ## Extensions
 
 `await loadScript("https://…")` works as in Hydra's own editor, and so does `setFunction` in the patch. Each script
 loads once, however often the code re-runs. Functions an extension defines get faders and modulation columns like
-Hydra's own, and can be inserted: **row 6, x9** pages the palette on to them. Anything the grid can't know the
+Hydra's own, and can be inserted: **row 6, x8** pages the palette on to them. Anything the grid can't know the
 parameters of (plain JS like `text("hi")`, getters like `.hsv`) can still be selected, moved, bypassed and deleted;
 its arguments are yours, in code. An extension runs with full access to the page: load ones you trust.
 
@@ -42,8 +72,8 @@ its arguments are yours, in code. An extension runs with full access to the page
 - **row 1** where you are: tap to come back out. x8–14: the other chains, if there are several.
 - **rows 2–5** the selected function's parameters, also the ones you didn't write. Hold one key and press another for
   halfway between. Dotted rows hold your own code (functions, arrays, variables), which the grid leaves alone.
-- **row 6** bypass · duplicate · delete · ← · → · undo · more parameters; x8–9 page through extension
-  functions; x10–15 replace the chain's source.
+- **row 6** bypass · duplicate · delete · ← · → · undo · more parameters; x7–8 page through extension
+  functions; x9–14 replace the chain's source; x15 presets.
 - **row 7** insert after the selected function; x15 goes to the modulation page.
 
 ## Modulation page
@@ -56,14 +86,30 @@ flips between what a parameter *is* and how it *moves*.
   is now; a faintly lit row is also moved by another modulator.
 - **row 6** mute this function's modulation · spread the modulator over the function's written numbers · disconnect the
   function · modulator slower · faster · undo · more parameters.
-- **row 7** x0–5 the modulators: sine, ramp, pulse, decay, steps, wander. Tap = choose: the code marks what it moves in
+- **row 7** x0–5 the modulators: sine, ramp, pulse, decay, steps, wander; x6–13 your own. Tap = choose: the code marks what it moves in
   blue. **Hold = go inside it**: rows 2–3 are its speed and depth, rows 4–5 how much the chosen modulator moves those;
   row 0 goes to the other modulators, row 1 back out. **Hold one + tap functions in row 0** = spread it over each,
   with everything inside. x14 is the overview, x15 structure.
 
+## Presets page
+
+**Row 6, x15** on the structure and modulation pages. x15 goes back to where you were.
+
+- **rows 0–6** 112 presets. **Tap = load, hold = save.** The bright one is playing; it pulses once you've changed it.
+- **row 7** x0 undoes the last load, save or clear, so loading never loses unsaved work; hold x1 and tap a preset to clear it.
+
+A preset is the whole patch as captured code, so each one is a sketch that plays in any Hydra.
+
+**Presets folder** (top) keeps them as `.js` files in a folder you choose, one per preset: share them, keep them in git,
+use them in other projects. The folder is the truth: files added, edited or deleted there show up when you come back to
+the window. `001.js` is preset 1; other names take the first empty place. The first folder you choose also gets the
+presets that were only in the browser; choosing another one later switches to its presets. Where both have a preset in
+the same place, yours moves to an empty one. After a restart the browser may want a click on **Reconnect**; what you
+save before that is written then. Like any Hydra sketch, a preset is code that runs: use ones you trust.
+
 ## Overview
 
-Every modulator (rows) × every number in the code (columns), to play many at once.
+Every modulator (rows; with more than six, the ones around the chosen one) × every number in the code (columns), to play many at once.
 
 - **x0** the modulators: press to select. **Hold one and tap another** to modulate that one.
 - **x1–15, rows 0–5** tap = connect / disconnect, hold = select without changing anything. Brightness is depth.

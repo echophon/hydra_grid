@@ -55,7 +55,7 @@ test('the highlight follows the grid, and the grid follows the cursor', async ({
   expect(await marked(page, 'selected')).toMatch(/^\.rotate\(0\.8→[\d.-]+\)$/);
   expect(await marked(page, 'touched')).toBe('0.8');
   await key(page, 15, 7); await key(page, 14, 7); await key(page, 4, 0);
-  expect(await marked(page, 'selected')).toBe('shape(60)');
+  expect(await marked(page, 'selected')).toBe('shape(60 ∿)'); // ∿ = modulation that isn’t in the code yet
   expect(await marked(page, 'modulated')).toBe('60');
   await page.getByText('noise', { exact: true }).last().click();
   await expect(page.locator('.m-selected').first()).toContainText('noise');
@@ -75,7 +75,7 @@ test('structure edits show live; values on capture; undo', async ({ page }) => {
 
 test('every palette key and source makes a working shader', async ({ page }) => {
   for (let x = 0; x < 15; x++) await key(page, x, 7);
-  for (let x = 10; x < 16; x++) await key(page, x, 6);
+  for (let x = 9; x < 15; x++) await key(page, x, 6);
   await page.waitForTimeout(500);
   expect(await page.locator('#error').textContent()).toBe('');
 });

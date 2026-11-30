@@ -47,7 +47,7 @@ test('loads, gains parameters, plays, and loads only once through structure edit
 test('what it adds can be inserted from the palette', async ({ page }) => {
   await type(page, CODE);
   await expect.poll(() => g(page, "patch.tree.nodes.find(n => n.name === 'testMirror').params.length")).toBe(2);
-  await key(page, 9, 6); await key(page, 0, 7);
+  await key(page, 8, 6); await key(page, 0, 7);
   expect(await g(page, 'patch.text')).toContain('src(o0).testMirror().scale');
   await key(page, 1, 7);
   expect(await g(page, 'patch.text')).toContain('.testMix(osc(8))');

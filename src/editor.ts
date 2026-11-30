@@ -8,6 +8,7 @@ import { EditorState, Prec, StateEffect, StateField, Transaction, type Range } f
 import { Decoration, EditorView, keymap, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import type { Mark } from './marks';
+import { libIn } from './portable';
 
 class Value extends WidgetType {
   constructor(readonly text: string) { super(); }
@@ -31,6 +32,35 @@ const marksField = StateField.define<DecorationSet>({
   },
   provide: (f) => EditorView.decorations.from(f),
 });
+
+// the definitions of lfo and mod at the end: one line, until you click it
+class Definitions extends WidgetType {
+  constructor(readonly open: boolean) { super(); }
+  eq(o: Definitions) { return o.open === this.open; }
+  toDOM(view: EditorView) {
+    const b = document.createElement('button');
+    b.className = 'definitions';
+    b.textContent = `${this.open ? '▾' : '▸'} lfo and mod, defined so it plays in any Hydra`;
+    b.onmousedown = (e) => { e.preventDefault(); view.dispatch({ effects: setOpen.of(!this.open) }); };
+    return b;
+  }
+  ignoreEvent() { return true; }
+}
+const setOpen = StateEffect.define<boolean>();
+const foldField = StateField.define<{ open: boolean; deco: DecorationSet }>({
+  create: (s) => ({ open: false, deco: fold(s, false) }),
+  update(v, tr) {
+    const open = tr.effects.reduce((o, e) => (e.is(setOpen) ? e.value : o), v.open);
+    return tr.docChanged || open !== v.open ? { open, deco: fold(tr.state, open) } : v;
+  },
+  provide: (f) => [EditorView.decorations.from(f, (v) => v.deco), EditorView.atomicRanges.of((view) => view.state.field(f).deco)],
+});
+function fold(state: EditorState, open: boolean): DecorationSet {
+  const at = libIn(state.doc.toString());
+  if (!at) return Decoration.none;
+  const widget = new Definitions(open);
+  return Decoration.set(open ? Decoration.widget({ widget, block: true, side: -1 }).range(at[0]) : Decoration.replace({ widget, block: true }).range(...at));
+}
 
 // a tint behind the text of each line (not the empty space around it). Lowest precedence = outermost
 // element, so the marks are painted over it.
@@ -57,7 +87,7 @@ export function createEditor(parent: HTMLElement, on: { run(): void; capture(): 
           { key: 'Ctrl-Enter', run: () => { on.run(); return true; } },
           { key: 'Ctrl-Shift-Enter', run: () => { on.capture(); return true; } },
         ])),
-        history(), closeBrackets(), bracketMatching(), javascript(), syntaxHighlighting(colors), marksField, Prec.lowest(tint),
+        history(), closeBrackets(), bracketMatching(), javascript(), syntaxHighlighting(colors), marksField, foldField, Prec.lowest(tint),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
         EditorView.lineWrapping,
         EditorView.theme({}, { dark: true }),

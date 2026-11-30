@@ -4,10 +4,12 @@ import { defs } from './defs';
 import { createEditor } from './editor';
 import { connectSerialGrid, type SerialGrid } from './grid/serial';
 import { createVirtualGrid } from './grid/virtual';
+import { Folder, recallDir, rememberDir, type Dir } from './folder';
 import { createHydra } from './hydra';
 import { marksOf } from './marks';
 import { Motion } from './motion';
 import { Patch } from './patch';
+import { Presets } from './presets';
 import { createScope } from './scope';
 import { Surface } from './surface';
 
@@ -17,7 +19,9 @@ const KEY = 'hydra_grid:patch';
 const patch = new Patch();
 try { const saved = localStorage.getItem(KEY); if (saved) patch.load(saved); } catch { /* no storage, or unreadable: the start patch */ }
 const motion = new Motion(patch);
-const surface = new Surface(patch, motion);
+const presets = new Presets({ text: () => patch.baked(), state: () => patch.save(), play }, storage(), (t) => { try { return new Patch(t).baked(); } catch { return t; } });
+const surface = new Surface(patch, motion, presets);
+function storage() { try { return localStorage; } catch { return undefined; } }
 const canvas = $<HTMLCanvasElement>('out');
 const hydra = createHydra(canvas);
 
@@ -45,7 +49,15 @@ function mark() {
 function capture() { if (commit()) { patch.capture(); sync(); note(patch.message); } }
 function open(text: string) {
   try { patch.load(text); } catch (e: any) { error(`can’t open: ${e.message}`); return; }
+  presets.forget();
   surface.release(); motion.reset(); hydra.hush(); ran = ''; error(''); sync();
+}
+
+/** play a preset, taking over from what's on screen */
+function play(text: string) {
+  patch.load(text); // throws, and changes nothing, if it doesn't parse
+  motion.reset(); hydra.leave(); ran = ''; error(''); sync();
+  run(); // now, not at the next frame: until it has run, Hydra has the old code and we have the new numbers
 }
 
 let ran = '';
@@ -54,7 +66,7 @@ function run() {
   if (code === ran) return;
   ran = code;
   if (/\bloadScript\b/.test(code) && hydra.synth.time < 1) note('loading extensions…');
-  Promise.resolve().then(() => hydra.run(code, (k, t) => motion.live(k, t))).then((latest) => { if (latest) { error(''); if ($('note').textContent === 'loading extensions…') note(''); } }, (e) => error(String(e)));
+  Promise.resolve().then(() => hydra.run(code, (k, t) => motion.live(k, t), motion.scope())).then((latest) => { if (latest) { error(''); if ($('note').textContent === 'loading extensions…') note(''); } }, (e) => error(String(e)));
 }
 
 // ---- keys
@@ -97,11 +109,11 @@ $('connect').onclick = async () => {
 
 // ---- buttons, files
 $('capture').onclick = capture;
-$('copy').onclick = async () => { if (commit()) { await navigator.clipboard.writeText(patch.seen()); note('copied as plain Hydra code, without modulation'); } };
+$('copy').onclick = async () => { if (commit()) { await navigator.clipboard.writeText(patch.baked()); note('copied: plays in any Hydra'); } };
 $('save').onclick = () => {
   if (!commit()) return;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([patch.save()], { type: 'text/javascript' }));
+  a.href = URL.createObjectURL(new Blob([patch.baked()], { type: 'text/javascript' }));
   a.download = 'patch.js';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -110,6 +122,35 @@ $('open').onclick = () => $('file').click();
 $<HTMLInputElement>('file').onchange = async (e) => { const i = e.target as HTMLInputElement; if (i.files?.[0]) open(await i.files[0].text()); i.value = ''; };
 $('code').addEventListener('drop', async (e) => { const f = e.dataTransfer?.files[0]; if (f) { e.preventDefault(); e.stopPropagation(); open(await f.text()); } }, true);
 $('new').onclick = () => { if (confirm('Replace the current patch with the starting one? Save it first if you want to keep it.')) open(START); };
+// ---- presets folder
+const folder = new Folder(presets, storage(), error);
+type Asked = Dir & { queryPermission?(o: object): Promise<string>; requestPermission?(o: object): Promise<string> };
+let recalled: Asked | undefined; // last time's, waiting for permission
+const RW = { mode: 'readwrite' };
+const label = () => { $('folder').textContent = folder.dir ? `Presets: ${folder.dir.name}` : recalled ? `Reconnect ${recalled.name}` : 'Presets folder'; };
+async function useFolder(dir: Asked, another: boolean) {
+  try { note(await folder.open(dir, another)); recalled = undefined; if (another) await rememberDir(dir); }
+  catch (e: any) { error(`presets folder: ${e.message}`); }
+  label();
+}
+$('folder').hidden = !('showDirectoryPicker' in window);
+$('folder').onclick = async () => {
+  if (recalled && !folder.dir) {
+    try { if (await recalled.requestPermission?.(RW) === 'granted') return void useFolder(recalled, false); } catch { /* it's gone: pick another */ }
+    recalled = undefined;
+    return label();
+  }
+  try { await useFolder(await (window as any).showDirectoryPicker({ id: 'presets', ...RW }), true); }
+  catch (e: any) { if (e.name !== 'AbortError') error(`presets folder: ${e.message}`); }
+};
+void recallDir().then(async (dir: Asked | undefined) => {
+  if (!dir || folder.dir) return;
+  recalled = dir;
+  label();
+  try { if (await dir.queryPermission?.(RW) === 'granted') await useFolder(dir, false); } catch { /* the button reconnects */ }
+});
+addEventListener('focus', () => { if (folder.dir) void folder.refresh(); });
+
 const hide = () => document.body.classList.toggle('bare');
 $('hide').onclick = hide;
 addEventListener('keydown', (e) => {
@@ -140,6 +181,7 @@ let saved = '';
 const scope = createScope($('rows'));
 let saveAt = 0;
 let hint = '';
+let shapeError = '';
 let known = 0;
 let last = performance.now();
 function frame(now: number) {
@@ -148,6 +190,7 @@ function frame(now: number) {
   last = now;
   if (defs.version !== known) { known = defs.version; patch.refresh(); } // an extension added functions
   motion.tick(dt / 1000, hydra.synth.time, hydra.synth.speed);
+  if (motion.error !== shapeError) { shapeError = motion.error; if (shapeError) error(shapeError); }
   run();
   hydra.tick(dt);
   const before = patch.message;
@@ -168,4 +211,4 @@ sync();
 fit();
 requestAnimationFrame(frame);
 
-(window as any).hydraGrid = { patch, motion, surface, hydra, editor }; // for the console and tests
+(window as any).hydraGrid = { patch, motion, surface, hydra, editor, presets, folder }; // for the console and tests

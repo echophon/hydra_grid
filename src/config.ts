@@ -8,7 +8,7 @@ export const PALETTE = [
   '.color(1,0.5,0.8)', '.hue(0.1)',
 ];
 
-/** row 6, x10–15: what each key puts in place of the chain's source (up to 6) */
+/** row 6, x9–14: what each key puts in place of the chain's source (up to 6) */
 export const SOURCES = ['osc(12,0.1,1.6)', 'noise(3)', 'shape(60)', 'voronoi(5)', 'gradient(0.1)', 'src(o0)'];
 
 /** hold a key this long to hold it rather than tap it */

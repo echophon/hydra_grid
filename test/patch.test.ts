@@ -99,7 +99,7 @@ describe('structure edits change only their own text', () => {
         const before = p.text;
         [() => p.insert(PALETTE[r(15)]), () => p.duplicate(), () => p.remove(), () => p.remove(), () => p.shift(1), () => p.shift(-1), () => p.replaceSource(SOURCES[r(6)]), () => p.bypass()][r(8)]();
         if (p.text !== before) edits++;
-        new Patch(p.running()); new Patch(p.seen()); // both must stay valid code
+        new Patch(p.running()); new Patch(p.baked()); // both must stay valid code
         expect(new Set(p.tree.nodes.map((n) => n.id)).size).toBe(p.tree.nodes.length);
       }
       expect(edits).toBeGreaterThan(60);
@@ -162,12 +162,12 @@ describe('identity: routes follow their function', () => {
   it('when its own number is retyped', () => { const p = new Patch(two); const at = route(p, nth(p, 'rotate', 1)); p.type(two.replace('0.2', '0.7')); expect(at()).toBe('rotate(0.7)'); });
   it('when it is cut and pasted elsewhere', () => { const p = new Patch(two); const at = route(p, nth(p, 'scale')); p.type('osc(1).rotate(0.1).rotate(0.2).scale(2).out()'); expect(at()).toBe('scale(2)'); });
   it('not onto a different function whose name starts the same', () => { const p = new Patch('osc().scroll(1).out()'); route(p, nth(p, 'scroll')); p.type('osc().scrollX(1).out()'); expect(p.routes.size).toBe(0); });
-  it('not onto the copy when duplicated; the copy keeps the values', () => {
+  it('duplicated, along with the values; the original keeps its own', () => {
     const p = new Patch(two); const n = pick(p, 'rotate'); const at = route(p, n);
     p.set(n, n.params[0], 1.5); p.duplicate();
     expect(p.node!.id).not.toBe(n.id);
     expect(p.base(p.node!, p.node!.params[0])).toBe(1.5);
-    expect(p.routes.size).toBe(1); expect(at()).toBe('rotate(0.1)');
+    expect(p.routes.size).toBe(2); expect(at()).toBe('rotate(0.1)');
   });
   it('goes when the function goes, comes back with undo', () => { const p = new Patch(two); const at = route(p, pick(p, 'scale')); p.remove(); expect(p.routes.size).toBe(0); p.undo(); expect(at()).toBe('scale(2)'); });
 });
@@ -181,7 +181,7 @@ describe('saving', () => {
     const q = new Patch(p.save());
     expect(q.save()).toBe(p.save());
     expect(q.text).toBe(p.text.replace(/\n$/, '') + '\n');
-    expect(q.seen()).toBe(p.seen());
+    expect(q.baked()).toBe(p.baked());
     expect(q.rates[2]).toBe(3);
     expect(q.amounts[1]).toBe(0.5);
     expect(q.routes.has('0>mod1:speed')).toBe(true);
@@ -222,7 +222,7 @@ describe('marks in the code', () => {
     expect(text('selected')).toEqual(['shape(60)']);
     expect(text('touched')).toEqual(['60']);
     expect(text('modulated')).toEqual(['60']);
-    expect(text('value')).toEqual(['→9', ' radius→0.8']);
+    expect(text('value')).toEqual([' ∿', '→9', ' radius→0.8']);
   });
   it('clicking in the code selects the innermost function', () => {
     const p = new Patch(START);

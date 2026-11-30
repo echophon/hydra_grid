@@ -54,3 +54,6 @@ footer #note { margin-right: auto; }
 .m-bypassed { opacity: 0.5; text-decoration: line-through #ff8b80; }
 .m-value { color: #ffb44d; font-size: 0.9em; background: #14100a; border-radius: 2px; }
 #status { color: #ffcc77; }
+
+.m-range { opacity: 0.5; font-size: 0.8em; }
+.definitions { font: inherit; font-size: 0.85em; color: #9aa4b0; background: rgba(0, 0, 0, 0.62); border: 0; padding: 1px 6px; margin: 2px 0; cursor: pointer; }

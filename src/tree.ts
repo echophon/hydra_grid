@@ -3,6 +3,11 @@
 // kept slice keeps its id — so grid values and modulation routes follow it.
 import { parse } from 'acorn';
 import type { Def, Defs } from './defs';
+import { RATES } from './config';
+import { MAX_MODS, SHAPES } from './mods';
+
+/** sine(0.18) inside mod(7, sine(0.18)): what moves the number, and how much */
+export interface Term { name: string; depth: number; start: number; end: number; /** () => sine(0.18): the modulator is defined further down */ lazy: boolean }
 
 export interface Param {
   name: string;
@@ -16,6 +21,29 @@ export interface Param {
   end: number;
   /** a plain number (or an unwritten default): the grid may move it. Anything else is the user's code. */
   knob: boolean;
+  /** the number itself: in mod(7, sine(0.18)) it's the 7 */
+  nstart: number;
+  nend: number;
+  /** the modulation written in the code */
+  terms: Term[];
+  /** [min, max, kind] written in the code */
+  range?: { min: number; max: number; kind: string; start: number; end: number };
+  /** mute(…): written, but muted */
+  muted?: boolean;
+}
+/** let sine = lfo('sine', 0.2, 1) */
+export interface ModDef {
+  name: string;
+  start: number;
+  end: number;
+  /** the whole statement, if it defines nothing else */
+  stmt?: [number, number];
+  shape?: string;
+  args: Param[];
+  speed: Param;
+  depth: Param;
+  nargs: number;
+  lastArgEnd: number;
 }
 export interface Node {
   id: string;
@@ -27,6 +55,12 @@ export interface Node {
   /** the whole call: '.rotate(0.2)' including the line break before it; for a source 'osc(12)' */
   start: number;
   end: number;
+  /** where the call itself ends. A bypassed one is in a comment that ends later */
+  close: number;
+  /** it's written as bypassed: in an `off .name(…)` comment */
+  offMark: boolean;
+  /** that comment's marks, as places in the text to take out */
+  marks: [number, number][];
   params: Param[];
   /** the chain given as first argument (modulate, add, mask …) */
   child?: Chain;
@@ -34,7 +68,7 @@ export interface Node {
   lastArgEnd: number;
 }
 export interface Chain { nodes: Node[]; parent?: Node }
-export interface Tree { text: string; roots: Chain[]; nodes: Node[] }
+export interface Tree { text: string; /** text with bypassed calls out of their comments: same length, so places are the same */ code: string; roots: Chain[]; nodes: Node[]; mods: ModDef[] }
 export type Piece = string | [number, number];
 
 const numberOf = (n: any): number | undefined =>
@@ -42,18 +76,105 @@ const numberOf = (n: any): number | undefined =>
   : n.type === 'UnaryExpression' && '+-'.includes(n.operator) && typeof n.argument.value === 'number'
     ? (n.operator === '-' ? -1 : 1) * n.argument.value : undefined;
 
+const RESERVED = /^(mod|mute|lfo|time|speed|bpm|mouse|width|height|a|[os]\d)$/;
+const OFF = /^[ \t]*\/\*[ \t]*off[ \t]*\*\//;
 const OPAQUE = /Function|^For|^While|^DoWhile|^Class/; // code that may run any number of times: not on the grid
 
 /** parse text; throws SyntaxError. Ids are empty: see rebuild/retype/fresh. */
-function read(text: string, defs: Defs): Tree {
+function js(text: string) {
   const comments: { start: number; end: number }[] = [];
   const ast: any = parse(text, {
     ecmaVersion: 'latest', sourceType: 'script', allowAwaitOutsideFunction: true, allowReturnOutsideFunction: true,
     onComment: (_b, _t, start, end) => { comments.push({ start, end }); },
   });
+  return { ast, comments };
+}
+// A bypassed call is really commented out, so it's bypassed in any Hydra. Comments can't nest: inside one,
+// comment brackets (its own comments, and calls bypassed inside it) are written with ( ) instead of / /.
+const inside = (s: string) => s.replace(/\/\*/g, '(*').replace(/\*\//g, '*)');
+const outside = (s: string) => s.replace(/\(\*/g, '/*').replace(/\*\)/g, '*/');
+/** take bypassed calls out of their comments, for reading. Same length. */
+function unwrap(text: string, skip: Set<number>) {
+  const blocks: { start: number; end: number }[] = [];
+  let code = text, { ast, comments } = js(text);
+  for (;;) {
+    const c = comments.find((x) => !skip.has(x.start) && /^\/\*off\s*\./.test(code.slice(x.start, x.end)));
+    if (!c) return { code, ast, comments, blocks };
+    const next = `${code.slice(0, c.start)}     ${outside(code.slice(c.start + 5, c.end - 2))}  ${code.slice(c.end)}`;
+    try { ({ ast, comments } = js(next)); code = next; blocks.push(c); } catch { skip.add(c.start); } // just a comment
+  }
+}
+/** put calls into bypass comments. text: without any */
+export function wrap(text: string, calls: { from: number; to: number }[]): string {
+  const todo = calls.map((c) => ({ ...c })).sort((a, b) => b.from - a.from); // inner ones first
+  todo.forEach(({ from, to }, i) => {
+    text = `${text.slice(0, from)}/*off ${inside(text.slice(from, to))}*/${text.slice(to)}`;
+    for (const c of todo.slice(i + 1)) c.to += c.to >= to ? 8 : 0;
+  });
+  return text;
+}
+function read(text: string, defs: Defs, skip = new Set<number>()): Tree {
+  const { code, ast, comments, blocks } = unwrap(text, skip);
+  const matched = new Set<number>();
   // same length, comments blanked (line breaks kept)
-  const masked = comments.reduce((s, c) => s.slice(0, c.start) + s.slice(c.start, c.end).replace(/[^\n]/g, ' ') + s.slice(c.end), text);
+  const masked = comments.reduce((s, c) => s.slice(0, c.start) + s.slice(c.start, c.end).replace(/[^\n]/g, ' ') + s.slice(c.end), code);
   const nodes: Node[] = [];
+
+  // modulators first: they may be used above the line that defines them
+  const found: { name: string; call: any; stmt?: [number, number] }[] = [];
+  (function walk(n: any, stmt?: any) {
+    if (!n || typeof n.type !== 'string' || OPAQUE.test(n.type)) return;
+    const [id, init] = n.type === 'VariableDeclarator' ? [n.id, n.init] : n.type === 'AssignmentExpression' && n.operator === '=' ? [n.left, n.right] : [];
+    if (init?.type === 'CallExpression' && init.callee.name === 'lfo') {
+      if (id.type !== 'Identifier') throw new SyntaxError('a modulator needs a name of its own: let slow = lfo(…)');
+      if (RESERVED.test(id.name) || defs.source(id.name)) throw new SyntaxError(`a modulator can’t be called ${id.name}`);
+      if (found.some((f) => f.name === id.name)) throw new SyntaxError(`${id.name} is defined twice`);
+      found.push({ name: id.name, call: init, stmt: stmt && [stmt.start, stmt.end] });
+    }
+    for (const k in n) for (const c of Array.isArray(n[k]) ? n[k] : [n[k]]) if (c && typeof c === 'object')
+      walk(c, (n.type === 'VariableDeclaration' && n.declarations.length === 1) || n.type === 'ExpressionStatement' ? n : undefined);
+  })(ast);
+  const names = new Set([...SHAPES.map((s) => s.name), ...found.map((f) => f.name)]);
+  if (names.size > MAX_MODS) throw new SyntaxError(`there’s room for ${MAX_MODS - SHAPES.length} modulators of your own`);
+
+  /** a number, or mod(number, sine(0.18), …) */
+  function numberArg(arg: any): Pick<Param, 'value' | 'nstart' | 'nend' | 'terms' | 'muted' | 'range'> | undefined {
+    const value = numberOf(arg);
+    if (value !== undefined) return { value, nstart: arg.start, nend: arg.end, terms: [] };
+    if (arg.type !== 'CallExpression' || !arg.arguments.length) return;
+    const c = arg.callee, muted = c.name === 'mute' || (c.type === 'MemberExpression' && !c.computed && c.object.name === 'mod' && c.property.name === 'off'); // mod.off: before 2026-11-30
+    if (!muted && c.name !== 'mod') return;
+    const [first, ...rest] = arg.arguments, base = numberOf(first);
+    if (base === undefined) return;
+    const terms: Term[] = [];
+    let range: Param['range'];
+    const last = rest.at(-1);
+    if (last?.type === 'ArrayExpression') {
+      rest.pop();
+      const [lo, hi, kind, more] = last.elements, min = lo && numberOf(lo), max = hi && numberOf(hi);
+      if (min === undefined || max === undefined || !(min < max) || more || (kind && typeof kind.value !== 'string')) return;
+      range = { min, max, kind: kind?.value ?? '', start: last.start, end: last.end };
+    }
+    for (const arg of rest) {
+      const lazy = arg.type === 'ArrowFunctionExpression' && !arg.params.length && !arg.async, t = lazy ? arg.body : arg;
+      const depth = t.type === 'CallExpression' && names.has(t.callee.name) && t.arguments.length === 1 ? numberOf(t.arguments[0]) : undefined;
+      if (depth === undefined) return;
+      terms.push({ name: t.callee.name, depth, start: t.start, end: t.end, lazy });
+    }
+    return { value: base, nstart: first.start, nend: first.end, terms, muted, range };
+  }
+  const argParam = (name: string, def: number, arg: any, close: number): Param => {
+    const v = arg ? numberArg(arg) : undefined;
+    const start = arg?.start ?? close - 1, end = arg?.end ?? close - 1;
+    return { name, def, written: !!arg, text: arg && text.slice(start, end), value: arg ? v?.value ?? NaN : def, start, end, knob: arg ? !!v : Number.isFinite(def), nstart: v?.nstart ?? start, nend: v?.nend ?? end, terms: v?.terms ?? [], muted: v?.muted, range: v?.range };
+  };
+  const mods: ModDef[] = found.map(({ name, call, stmt }) => {
+    const a = call.arguments;
+    if (a.some((x: any) => x.type === 'SpreadElement')) throw new SyntaxError(`lfo(…) can’t use ... (${name})`);
+    const i = SHAPES.findIndex((s) => s.name === name);
+    const args = [argParam('shape', NaN, a[0], call.end), argParam('speed', i < 0 ? 0.2 : RATES[i], a[1], call.end), argParam('depth', 1, a[2], call.end)];
+    return { name, start: call.start, end: call.end, stmt, shape: a[0] && text.slice(a[0].start, a[0].end), args, speed: args[1], depth: args[2], nargs: a.length, lastArgEnd: a.at(-1)?.end ?? 0 };
+  });
 
   /** where '.name(' begins after the call before it: past closing brackets and that line's trailing comment */
   const segmentStart = (from: number, name: number) => {
@@ -91,18 +212,25 @@ function read(text: string, defs: Defs): Tree {
       const spread = c.arguments.some((a: any) => a.type === 'SpreadElement');
       const node: Node = {
         id: '', name, def, chain, at,
-        start: k ? segmentStart(calls[k - 1].end, at) : c.start, end: c.end,
+        start: k ? segmentStart(chain.nodes[k - 1].end > calls[k - 1].end ? chain.nodes[k - 1].end : calls[k - 1].end, at) : c.start, end: c.end, close: c.end, offMark: false, marks: [],
         nargs: c.arguments.length, lastArgEnd: c.arguments.at(-1)?.end ?? 0, params: [],
       };
+      const block = k ? blocks.find((b) => b.start < at && c.end < b.end && b.start >= node.start && /^\s*\.\s*$/.test(code.slice(b.start, at)) && !code.slice(c.end, b.end).trim()) : undefined;
+      const old = k && !block ? OFF.exec(code.slice(c.end)) : null; // .rotate(1)/*off*/: before 2026-11-30
+      if (block) {
+        matched.add(block.start);
+        node.offMark = true;
+        node.marks = [[block.start, block.start + (/[ ]/.test(text[block.start + 5]) ? 6 : 5)], [block.end - 2, block.end]];
+        node.end = block.end;
+      } else if (old) { node.offMark = true; node.end += old[0].length; node.marks = [[c.end, node.end]]; }
       const inputs = def.type === 'unknown' ? c.arguments.map((_: any, i: number) => ({ name: `argument ${i + 1}`, type: '', default: NaN })) : def.inputs;
       node.params = inputs.map((inp: Def['inputs'][number], i: number) => {
         const arg = c.arguments[i + two];
-        const value = arg ? numberOf(arg) : inp.default;
+        const q = argParam(inp.name, inp.default, arg, c.end);
         return {
-          name: inp.name, def: inp.default, written: !!arg, text: arg && text.slice(arg.start, arg.end), value: value ?? NaN,
-          start: arg?.start ?? c.end - 1, end: arg?.end ?? c.end - 1,
+          ...q,
           // later arguments need the ones before them, so an unwritten one needs numbers as defaults before it
-          knob: inp.type === 'float' && Number.isFinite(value) && Number.isFinite(inp.default) && !spread &&
+          knob: inp.type === 'float' && Number.isFinite(q.value) && Number.isFinite(inp.default) && !spread &&
             (!!arg || (c.arguments.length >= two && def.inputs.slice(0, i).every((q, j) => c.arguments[j + two] || (q.type === 'float' && Number.isFinite(q.default))))),
         };
       });
@@ -119,8 +247,10 @@ function read(text: string, defs: Defs): Tree {
     if (n.type === 'CallExpression') { const c = chainOf(n); if (c) { roots.push(c); return; } }
     for (const k in n) for (const c of Array.isArray(n[k]) ? n[k] : [n[k]]) if (c && typeof c === 'object') walk(c);
   })(ast);
+  const loose = blocks.filter((b) => !matched.has(b.start)); // not exactly one call of a chain: just a comment
+  if (loose.length) return read(text, defs, new Set([...skip, ...loose.map((b) => b.start)]));
   nodes.sort((a, b) => a.at - b.at);
-  return { text, roots, nodes };
+  return { text, code, roots, nodes, mods };
 }
 
 let next = 1;
@@ -188,23 +318,32 @@ export const edits = {
 
 export const fmt = (v: number) => String(+v.toPrecision(3));
 
+export interface Edit { start: number; end: number; text: string }
+/** other values for a call's arguments */
+export function argEdits(t: Tree, params: Param[], vals: (string | undefined)[], close: number, nargs: number, lastArgEnd: number): Edit[] {
+  const out: Edit[] = [];
+    params.forEach((p, i) => { if (p.written && vals[i] !== undefined) out.push({ start: p.start, end: p.end, text: vals[i]! }); });
+    const last = params.findLastIndex((p, i) => !p.written && vals[i] !== undefined);
+    const extra = params.slice(0, last + 1).flatMap((p, i) => (p.written ? [] : [vals[i] ?? fmt(p.def)]));
+    if (extra.length) {
+      const at = close - 1;
+      const tail = t.code.slice(lastArgEnd || at, at).replace(/\/\*[^]*?\*\/|\/\/.*/g, '');
+      out.push({ start: at, end: at, text: (nargs && !/,\s*$/.test(tail) ? ', ' : '') + extra.join(', ') });
+    }
+  return out;
+}
+
 /** the text with other values in it. value() → source text, or undefined to leave a number alone;
  *  off() → leave the whole call out. Arguments skipped on the way are filled with their defaults. */
-export function write(t: Tree, value: (n: Node, p: Param) => string | undefined, off: (n: Node) => boolean = () => false): string {
-  const out: { start: number; end: number; text: string }[] = [];
+export function write(t: Tree, value: (n: Node, p: Param) => string | undefined, off: (n: Node) => boolean = () => false, more: Edit[] = []): string {
+  const out: Edit[] = [...more];
   const skipped: Node[] = [];
   for (const n of t.nodes) {
     if (skipped.some((s) => n.at > s.start && n.at < s.end)) continue;
     if (off(n)) { skipped.push(n); out.push({ start: n.start, end: n.end, text: '' }); continue; }
     const vals = n.params.map((p) => (p.knob ? value(n, p) : undefined));
-    n.params.forEach((p, i) => { if (p.written && vals[i] !== undefined) out.push({ start: p.start, end: p.end, text: vals[i]! }); });
-    const last = n.params.findLastIndex((p, i) => !p.written && vals[i] !== undefined);
-    const extra = n.params.slice(0, last + 1).flatMap((p, i) => (p.written ? [] : [vals[i] ?? fmt(p.def)]));
-    if (extra.length) {
-      const close = n.end - 1;
-      const tail = t.text.slice(n.lastArgEnd || close, close).replace(/\/\*[^]*?\*\/|\/\/.*/g, '');
-      out.push({ start: close, end: close, text: (n.nargs && !/,\s*$/.test(tail) ? ', ' : '') + extra.join(', ') });
-    }
+    out.push(...argEdits(t, n.params, vals, n.close, n.nargs, n.lastArgEnd));
   }
-  return out.sort((a, b) => b.start - a.start || b.end - a.end).reduce((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), t.text);
+  const kept = out.filter((e) => !skipped.some((k) => e.start >= k.start && e.end <= k.end && !(e.start === k.start && e.end === k.end)));
+  return kept.sort((a, b) => b.start - a.start || b.end - a.end).reduce((s, e) => s.slice(0, e.start) + e.text + s.slice(e.end), t.code);
 }

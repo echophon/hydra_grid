@@ -9,10 +9,11 @@ import { createFingers, isParam, ROWS, type Nav } from './nav';
 import { W, type Page } from './types';
 
 const VERBS = ['bypass', 'duplicate', 'delete', 'move left', 'move right', 'undo', 'more parameters'];
+const FIRST_SOURCE = 9; // row 6, x9–14
 const KEYS = W - 1; // palette keys in row 7 (x15 changes page)
 
 export function structure(patch: Patch, motion: Motion, nav: Nav): Page {
-  // the palette: config.ts first, then what extensions added, in banks of 15 (row 6, x8–9)
+  // the palette: config.ts first, then what extensions added, in banks of 15 (row 6, x7–8)
   let bank = 0;
   const palette = () => [...PALETTE.slice(0, KEYS), ...Array(Math.max(0, KEYS - PALETTE.length)).fill(''), ...defs.extra.map(snippet)];
   const banks = () => Math.ceil(palette().length / KEYS);
@@ -24,7 +25,7 @@ export function structure(patch: Patch, motion: Motion, nav: Nav): Page {
 
   return {
     name: 'structure',
-    hint: 'row 0    chain: tap = select, hold a bright one = go inside\nrow 1    where you are: tap = back out\nrows 2–5 its parameters\nrow 6    bypass · duplicate · delete · ← · → · undo · more\n         x8–9 more functions · x10–15 replace the source\nrow 7    insert after the selected function\n         x15 to the modulation page',
+    hint: 'row 0    chain: tap = select, hold a bright one = go inside\nrow 1    where you are: tap = back out\nrows 2–5 its parameters\nrow 6    bypass · duplicate · delete · ← · → · undo · more\n         x7–8 more functions · x9–14 replace the source\n         x15 presets\nrow 7    insert after the selected function\n         x15 to the modulation page',
     enter() { patch.mod = -1; if (patch.touched.startsWith('mod')) patch.touched = ''; },
     release() { nav.release(); fingers.clear(); },
     key(x, y, down, now) {
@@ -45,9 +46,9 @@ export function structure(patch: Patch, motion: Motion, nav: Nav): Page {
         else if (x === 4) patch.shift(1);
         else if (x === 5) patch.undo();
         else if (x === 6) nav.toggleMore();
-        else if (x === 8) bank = Math.max(0, bankNow() - 1);
-        else if (x === 9) bank = Math.min(banks() - 1, bankNow() + 1);
-        else if (SOURCES[x - 10]) patch.replaceSource(SOURCES[x - 10]);
+        else if (x === 7) bank = Math.max(0, bankNow() - 1);
+        else if (x === 8) bank = Math.min(banks() - 1, bankNow() + 1);
+        else if (SOURCES[x - FIRST_SOURCE]) patch.replaceSource(SOURCES[x - FIRST_SOURCE]);
       } else if (y === 7) { const s = pal(x); if (s) (s[0] === '.' ? patch.insert(s) : patch.replaceSource(s)); }
     },
     tick: nav.tick,
@@ -68,16 +69,16 @@ export function structure(patch: Patch, motion: Motion, nav: Nav): Page {
           put(x, 2 + i, Math.max(x >= Math.min(zero, at) && x <= Math.max(zero, at) ? bar : 0, 14 * (1 - Math.abs(x - at)), 8 * (1 - Math.abs(x - playing))));
       }
       VERBS.forEach((_, x) => put(x, 6, x === 0 && patch.off.has(n.id) ? 13 : x === 5 ? (patch.canUndo ? 5 : 1) : x === 6 ? nav.moreLevel() : 4));
-      SOURCES.forEach((s, i) => put(10 + i, 6, c.nodes[0].def.name === s.split('(')[0] ? 9 : 2));
-      if (banks() > 1) { put(8, 6, bankNow() > 0 ? 6 : 1); put(9, 6, bankNow() < banks() - 1 ? 6 : 1); }
+      SOURCES.forEach((s, i) => put(FIRST_SOURCE + i, 6, c.nodes[0].def.name === s.split('(')[0] ? 9 : 2));
+      if (banks() > 1) { put(7, 6, bankNow() > 0 ? 6 : 1); put(8, 6, bankNow() < banks() - 1 ? 6 : 1); }
       for (let x = 0; x < KEYS; x++) { const s = pal(x); if (s) put(x, 7, s[0] !== '.' ? 9 : defs.method(s.slice(1).split('(')[0])?.type.startsWith('combine') ? 6 : 3); }
     },
     describe(x, y) {
       const n = patch.node;
       if (y < 2) return nav.describe(x, y);
       if (isParam(y)) { const p = param(y); return n && p ? `${n.name} ${p.name} = ${p.knob ? fmt(patch.base(n, p)) : p.text ?? '?'}` : ''; }
-      if (y === 6 && (x === 8 || x === 9)) return banks() > 1 ? `palette ${bankNow() + 1} of ${banks()}` : '';
-      if (y === 6) return VERBS[x] ?? (SOURCES[x - 10] ? `source: ${SOURCES[x - 10]}` : '');
+      if (y === 6 && (x === 7 || x === 8)) return banks() > 1 ? `palette ${bankNow() + 1} of ${banks()}` : '';
+      if (y === 6) return VERBS[x] ?? (SOURCES[x - FIRST_SOURCE] ? `source: ${SOURCES[x - FIRST_SOURCE]}` : '');
       const s = pal(x);
       return s ? (s[0] === '.' ? `insert ${s}` : `source: ${s}`) : '';
     },
