@@ -13,6 +13,9 @@ Press **Connect grid** (stop serialosc first), or click the grid on screen.
 **Grid** (Ctrl+G) folds the on-screen grid and key list away; the line beside it still says what each press does.
 **Hide** (Esc) leaves only the picture. The hardware grid works either way.
 
+**New here?** Row 6 x15 opens the presets. The top row is a course of sixteen: tap the first and read the comment in the
+code. Each says what to press. Save what you make in another row.
+
 ## In the code
 
 | You see | It means |
@@ -100,12 +103,35 @@ flips between what a parameter *is* and how it *moves*.
 
 A preset is the whole patch as captured code, so each one is a sketch that plays in any Hydra.
 
-**Presets folder** (top) keeps them as `.js` files in a folder you choose, one per preset: share them, keep them in git,
-use them in other projects. The folder is the truth: files added, edited or deleted there show up when you come back to
-the window. `001.js` is preset 1; other names take the first empty place. The first folder you choose also gets the
-presets that were only in the browser; choosing another one later switches to its presets. Where both have a preset in
-the same place, yours moves to an empty one. After a restart the browser may want a click on **Reconnect**; what you
-save before that is written then. Like any Hydra sketch, a preset is code that runs: use ones you trust.
+They're files in this project's [`presets/`](presets) folder, one `.js` each: share them, keep them in git, use them in
+other projects. The folder is the truth: files added, edited or deleted there show up when you come back to the window.
+`001.js` is preset 1; other names take the first empty place. Presets that were only in the browser are written there
+the first time; where both have one in the same place, yours moves to an empty one.
+
+The **Presets** button (top) switches to any other folder. That one is remembered, and after a restart the browser may
+want a click on **Reconnect**; what you save before that is written then. To come back, choose `presets/` with the
+button. `HYDRA_GRID_PRESETS=/some/folder npm run dev` uses another folder from the start (`off`: none). Hosted as a
+static page there's no project folder: only the button. Like any Hydra sketch, a preset is code that runs: use ones you
+trust.
+
+## Sound, mouse, camera
+
+As in any Hydra. The microphone and camera are asked for when a sketch first uses them.
+
+```js
+a.setBins(6)                                        // a.setScale, setCutoff, setSmooth, show, hide, onBeat too
+let bass = lfo(() => a.fft[0])                      // sound as a modulator: row 7, like any other
+let hand = lfo(() => mouse.x / width * 2 - 1)       // and the mouse
+s0.initCam()                                        // or initCam(1): the second camera
+src(s0).scale(() => 1 + a.fft[0]).rotate(mod(0, bass(0.2), hand(0.5), [-3.1416, 3.1416])).out()
+```
+
+- A refused or unplugged microphone or camera is reported; **Ctrl/Cmd+Enter** asks again.
+- Presets using the same camera share it, without a restart or black frame. It goes off when the patch you load doesn't
+  use it. The microphone stays on once used; its settings start fresh with each preset.
+- Echo cancelling, noise suppression and automatic gain are off, because they mangle music. Hydra's own editor leaves them
+  on, so levels may differ there: adjust `setScale` and `setCutoff`, or turn them on in `src/config.ts`.
+- At most 24 bins. To hear what the computer plays, choose a loopback device as Chrome's microphone.
 
 ## Overview
 
@@ -123,5 +149,4 @@ Every modulator (rows; with more than six, the ones around the chosen one) × ev
 
 ## Limits
 
-Chains inside functions and loops run, but aren't on the grid. Sources can be replaced but not bypassed. No audio
-input yet.
+Chains inside functions and loops run, but aren't on the grid. Sources can be replaced but not bypassed.

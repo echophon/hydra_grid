@@ -5,6 +5,7 @@ import { createEditor } from './editor';
 import { connectSerialGrid, type SerialGrid } from './grid/serial';
 import { createVirtualGrid } from './grid/virtual';
 import { Folder, recallDir, rememberDir, type Dir } from './folder';
+import { projectDir } from './project';
 import { createHydra } from './hydra';
 import { marksOf } from './marks';
 import { Motion } from './motion';
@@ -23,14 +24,14 @@ const presets = new Presets({ text: () => patch.baked(), state: () => patch.save
 const surface = new Surface(patch, motion, presets);
 function storage() { try { return localStorage; } catch { return undefined; } }
 const canvas = $<HTMLCanvasElement>('out');
-const hydra = createHydra(canvas);
+const hydra = createHydra(canvas, () => error(hydra.inputs.problem));
 
 const note = (m: string) => { $('note').textContent = m; };
 const error = (m: string) => { $('error').textContent = m; };
 
 // ---- code
 const editor = createEditor($('code'), {
-  run: () => { if (commit()) { ran = ''; } }, // run again even if nothing changed
+  run: () => { if (commit()) { ran = ''; hydra.inputs.retry(); } }, // run again even if nothing changed
   capture,
   cursor: (pos) => { if (editor.text === patch.text) surface.cursor(pos); },
   change: () => $('code').classList.toggle('dirty', editor.text !== patch.text),
@@ -66,7 +67,7 @@ function run() {
   if (code === ran) return;
   ran = code;
   if (/\bloadScript\b/.test(code) && hydra.synth.time < 1) note('loading extensions…');
-  Promise.resolve().then(() => hydra.run(code, (k, t) => motion.live(k, t), motion.scope())).then((latest) => { if (latest) { error(''); if ($('note').textContent === 'loading extensions…') note(''); } }, (e) => error(String(e)));
+  Promise.resolve().then(() => code === ran && hydra.run(code, (k, t) => motion.live(k, t), motion.scope())).then((latest) => { if (latest) { error(hydra.inputs.problem); if ($('note').textContent === 'loading extensions…') note(''); } }, (e) => error(String(e)));
 }
 
 // ---- keys
@@ -129,7 +130,7 @@ let recalled: Asked | undefined; // last time's, waiting for permission
 const RW = { mode: 'readwrite' };
 const label = () => { $('folder').textContent = folder.dir ? `Presets: ${folder.dir.name}` : recalled ? `Reconnect ${recalled.name}` : 'Presets folder'; };
 async function useFolder(dir: Asked, another: boolean) {
-  try { note(await folder.open(dir, another)); recalled = undefined; if (another) await rememberDir(dir); }
+  try { note(await folder.open(dir, another)); recalled = undefined; mine(false); if (another) await rememberDir(dir); }
   catch (e: any) { error(`presets folder: ${e.message}`); }
   label();
 }
@@ -143,8 +144,18 @@ $('folder').onclick = async () => {
   try { await useFolder(await (window as any).showDirectoryPicker({ id: 'presets', ...RW }), true); }
   catch (e: any) { if (e.name !== 'AbortError') error(`presets folder: ${e.message}`); }
 };
+// until you choose another, the project's own presets/ folder, if this server has one
+const PROJECT = 'hydra_grid:project-presets';
+function mine(yes: boolean) { try { if (yes) localStorage.setItem(PROJECT, '1'); else localStorage.removeItem(PROJECT); } catch { /* private window */ } }
+function wasMine() { try { return !!localStorage.getItem(PROJECT); } catch { return false; } }
 void recallDir().then(async (dir: Asked | undefined) => {
-  if (!dir || folder.dir) return;
+  if (folder.dir) return;
+  if (!dir) {
+    const project = await projectDir();
+    if (!project || folder.dir) return;
+    try { await folder.open(project, !wasMine()); mine(true); } catch (e: any) { error(`presets folder: ${e.message}`); }
+    return label();
+  }
   recalled = dir;
   label();
   try { if (await dir.queryPermission?.(RW) === 'granted') await useFolder(dir, false); } catch { /* the button reconnects */ }

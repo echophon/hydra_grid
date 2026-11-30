@@ -14,6 +14,9 @@ export const SOURCES = ['osc(12,0.1,1.6)', 'noise(3)', 'shape(60)', 'voronoi(5)'
 /** hold a key this long to hold it rather than tap it */
 export const HOLD_MS = 300;
 
+/** how to listen. These are made for calls, and would take music for noise; on, they match Hydra's own editor. */
+export const AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
 export type Range = [min: number, max: number, log?: boolean];
 const PI = Math.PI;
 /** modulator speed fader, in cycles per second */

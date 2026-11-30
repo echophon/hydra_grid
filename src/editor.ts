@@ -72,7 +72,7 @@ const tint = EditorView.decorations.compute(['doc'], (state) => {
 });
 
 const colors = HighlightStyle.define([
-  { tag: t.number, color: '#ffd28a' }, { tag: t.comment, color: '#7d8590' }, { tag: t.string, color: '#b5e08c' },
+  { tag: t.number, color: '#ffd28a' }, { tag: t.comment, color: '#c3cad4' }, { tag: t.string, color: '#b5e08c' },
   { tag: t.keyword, color: '#d7a6ff' }, { tag: t.propertyName, color: '#9fe8e0' }, { tag: t.variableName, color: '#cfe6ff' },
 ]);
 

@@ -45,3 +45,12 @@ Hydra runs with `makeGlobal` because extensions use its names as globals. `exten
 (hooked at `_addMethod`) and finds aliases; `defs.ts` keeps the known functions; `patch.refresh()` reads the code again.
 Until then an unknown function is a node of type `unknown`: in the tree, with what belongs to it kept, so a session
 reloaded before its extension arrives loses nothing.
+
+## Presets folder and inputs
+
+`folder.ts` merges the browser's presets with a `Dir`: one the user picked, or the project's `presets/` (`project.ts`,
+served by `presets-server.js`). That server runs only on localhost names, for same-origin requests with our header:
+presets are code that runs, so another website must not be able to write one.
+
+`inputs.ts` starts Hydra's audio at the first use of `a`, and owns cameras: one stream per camera, kept across `leave()`
+and stopped in `settle()`, after the next patch has run, if nothing shows it.
