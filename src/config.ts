@@ -17,6 +17,10 @@ export const HOLD_MS = 300;
 /** how to listen. These are made for calls, and would take music for noise; on, they match Hydra's own editor. */
 export const AUDIO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
 
+/** the Record button: frames a second at most, and quality. Chrome's mp4 comes out at about twice bitsPerSecond:
+ *  16 Mbit/s gives ~32, about 240 MB a minute. Half that already smears Hydra's gradients into blocks. */
+export const RECORD = { fps: 60, bitsPerSecond: 16_000_000 };
+
 export type Range = [min: number, max: number, log?: boolean];
 const PI = Math.PI;
 /** modulator speed fader, in cycles per second */

@@ -9,6 +9,8 @@ header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; flex: no
 header b { padding: 1px 8px; border-radius: 4px; background: var(--tint); margin-right: 6px; }
 button { font: inherit; color: inherit; background: rgb(20 23 28 / 0.8); border: 1px solid rgb(255 255 255 / 0.25); border-radius: 4px; padding: 1px 8px; cursor: pointer; }
 button:hover { background: #313740; }
+#record.on { color: #fff; background: #b3261e; border-color: #ff8b80; font-variant-numeric: tabular-nums; }
+#record.on::before { content: '● '; }
 #code { flex: 1 1 0; min-height: 60px; overflow: hidden; border-left: 2px solid transparent; }
 #code.dirty { border-left-color: #fff; }
 #code .cm-editor { height: 100%; background: transparent; font-size: 15px; }

@@ -11,6 +11,7 @@ import { marksOf } from './marks';
 import { Motion } from './motion';
 import { Patch } from './patch';
 import { Presets } from './presets';
+import { createRecorder, type Recording } from './recorder';
 import { createScope } from './scope';
 import { Surface } from './surface';
 
@@ -32,7 +33,6 @@ const error = (m: string) => { $('error').textContent = m; };
 // ---- code
 const editor = createEditor($('code'), {
   run: () => { if (commit()) { ran = ''; hydra.inputs.retry(); } }, // run again even if nothing changed
-  capture,
   cursor: (pos) => { if (editor.text === patch.text) surface.cursor(pos); },
   change: () => $('code').classList.toggle('dirty', editor.text !== patch.text),
 });
@@ -162,10 +162,44 @@ void recallDir().then(async (dir: Asked | undefined) => {
 });
 addEventListener('focus', () => { if (folder.dir) void folder.refresh(); });
 
+// ---- record the picture to a video file
+const recorder = createRecorder(canvas);
+$('record').hidden = !recorder.available;
+let clock = 0;
+const stamp = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function recording(on: boolean) {
+  $('record').classList.toggle('on', on);
+  $('record').textContent = on ? `Stop ${stamp(recorder.elapsed())}` : 'Record';
+}
+$('record').onclick = async () => {
+  if (recorder.recording) return recorder.stop();
+  let take: Promise<Recording>;
+  try { take = recorder.start(); } catch (e: any) { return error(`can’t record: ${e.message}`); }
+  recording(true);
+  clock = window.setInterval(() => recording(true), 250);
+  note(`recording the picture, ${canvas.width}×${canvas.height}`);
+  try {
+    const { blob, name, seconds } = await take;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    note(`saved ${name} (${stamp(seconds)}, ${(blob.size / 1e6).toFixed(1)} MB) to your downloads`);
+  } catch (e: any) { error(`recording stopped: ${e.message}`); }
+  clearInterval(clock);
+  recording(false);
+  fit(); // the window may have changed size meanwhile
+};
+// closing or reloading the page would lose the take
+addEventListener('beforeunload', (e) => { if (recorder.recording) e.preventDefault(); });
+
 const hide = () => document.body.classList.toggle('bare');
 $('hide').onclick = hide;
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape') hide();
+  // everywhere, not only in the code; and the editor, or a focused button, mustn't act on it too
+  if (e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) capture(); }
   if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'g') { e.preventDefault(); reference(!!$('reference').hidden); }
 }, true);
 
@@ -184,7 +218,8 @@ $('toggle').onclick = () => reference(!!$('reference').hidden);
 
 // ---- picture size = canvas size on the page
 let resizing = 0;
-const fit = () => hydra.resize(Math.round(canvas.clientWidth), Math.round(canvas.clientHeight));
+// not while recording: a new size clears the picture, and the video keeps the size it started with
+const fit = () => recorder.recording || hydra.resize(Math.round(canvas.clientWidth), Math.round(canvas.clientHeight));
 new ResizeObserver(() => { clearTimeout(resizing); resizing = window.setTimeout(fit, 100); }).observe(canvas);
 
 // ---- frame

@@ -12,6 +12,9 @@ Press **Connect grid** (stop serialosc first), or click the grid on screen.
 
 **Grid** (Ctrl+G) folds the on-screen grid and key list away; the line beside it still says what each press does.
 **Hide** (Esc) leaves only the picture. The hardware grid works either way.
+**Record** saves the picture to a video in your downloads: press it again to stop. Only the picture is recorded, not the
+code or grid, so you can keep playing with them on screen. No sound yet. It's an mp4 in Chrome (webm where the browser
+can't make one), at the picture's size; the size stays put until you stop, even if the window changes.
 
 **New here?** Row 6 x15 opens the presets. The top row is a course of sixteen: tap the first and read the comment in the
 code. Each says what to press. Save what you make in another row.
@@ -22,14 +25,14 @@ code. Each says what to press. Save what you make in another row.
 |---|---|
 | brown background | the selected function. Clicking in the code selects one, too |
 | orange number | the number you touched last |
-| `→2.5` | a value set on the grid, not in the code until **Capture** (Ctrl+Shift+Enter) |
+| `→2.5` | a value set on the grid, not in the code until **Capture** (Alt+Enter) |
 | blue wavy underline | a modulated number |
 | `∿` | modulation that isn't in the code until **Capture** |
 | blue background | the selected modulator: its line, and what it moves |
 | struck through | bypassed |
 
 **Ctrl/Cmd+Enter** runs what you typed. The grid won't touch code that doesn't parse.
-**Capture** (Ctrl+Shift+Enter) writes everything into the code: values, modulation, modulators, mutes and bypasses.
+**Capture** (Alt+Enter) writes everything into the code: values, modulation, modulators, mutes and bypasses.
 Captured code **plays in any Hydra**, without the grid. **Copy**, **Save** and presets give you captured code too, and
 leave the code you're playing as it is. The current patch is also kept in the browser, captured or not.
 
@@ -145,7 +148,8 @@ Every modulator (rows; with more than six, the ones around the chosen one) × ev
 
 ## Making it yours
 
-[`src/config.ts`](src/config.ts): palette, sources, fader ranges, modulator speeds and depths, starting patch.
+[`src/config.ts`](src/config.ts): palette, sources, fader ranges, modulator speeds and depths, starting patch,
+recording frame rate and quality.
 
 ## Limits
 

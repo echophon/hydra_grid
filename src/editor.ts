@@ -76,7 +76,7 @@ const colors = HighlightStyle.define([
   { tag: t.keyword, color: '#d7a6ff' }, { tag: t.propertyName, color: '#9fe8e0' }, { tag: t.variableName, color: '#cfe6ff' },
 ]);
 
-export function createEditor(parent: HTMLElement, on: { run(): void; capture(): void; cursor(pos: number): void; change(): void }) {
+export function createEditor(parent: HTMLElement, on: { run(): void; cursor(pos: number): void; change(): void }) {
   let quiet = false;
   const view = new EditorView({
     parent,
@@ -85,7 +85,6 @@ export function createEditor(parent: HTMLElement, on: { run(): void; capture(): 
         Prec.highest(keymap.of([
           { key: 'Mod-Enter', run: () => { on.run(); return true; } },
           { key: 'Ctrl-Enter', run: () => { on.run(); return true; } },
-          { key: 'Ctrl-Shift-Enter', run: () => { on.capture(); return true; } },
         ])),
         history(), closeBrackets(), bracketMatching(), javascript(), syntaxHighlighting(colors), marksField, foldField, Prec.lowest(tint),
         keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),

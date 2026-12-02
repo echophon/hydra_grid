@@ -59,3 +59,14 @@ test('signals work in your own functions', async ({ page }) => {
   await page.waitForTimeout(300);
   await expect(page.locator('#error')).toHaveText('');
 });
+
+test('Alt+Enter captures, wherever the focus is, and does nothing else', async ({ page }) => {
+  for (const focus of ['.cm-content', '#new', '']) {
+    await type(page, 'osc(8).out()');
+    await page.evaluate((f) => { (document.activeElement as HTMLElement).blur(); if (f) (document.querySelector(f) as HTMLElement).focus(); }, focus);
+    await page.evaluate(() => { const { patch } = (window as any).hydraGrid; patch.set(patch.node, patch.node.params[0], 20); });
+    await page.keyboard.press('Alt+Enter'); await page.waitForTimeout(100);
+    expect(await page.evaluate(() => (window as any).hydraGrid.editor.text)).toBe('osc(20).out()');
+    await expect(page.locator('#note')).toContainText('captured 1 value');
+  }
+});

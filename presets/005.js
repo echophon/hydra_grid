@@ -1,5 +1,5 @@
 // 5 · Capture and presets: keeping what you found
-// The grid plays on top of your code. Capture (button, or Ctrl+Shift+Enter) writes it all in.
+// The grid plays on top of your code. Capture (button, or Alt+Enter) writes it all in.
 // Try: row 0 x1 (modulate), slide row 2, and see the → in the code. Capture: it's written.
 //      row 6 x15: presets. Tap = load, hold = save. Hold a dark key, like row 2 x0: that's your version.
 //      row 7 x0 there undoes a load or a save. A preset you've changed since pulses.
